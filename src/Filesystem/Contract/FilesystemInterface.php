@@ -15,6 +15,7 @@ namespace Middag\Framework\Filesystem\Contract;
 use InvalidArgumentException;
 use Middag\Framework\Exception\MiddagConflictException;
 use Middag\Framework\Exception\MiddagInfrastructureException;
+use Middag\Framework\Filesystem\ContentsChangedException;
 use Middag\Framework\Filesystem\DigestMismatchException;
 use Middag\Framework\Filesystem\LocalFilesystem;
 use Middag\Framework\Filesystem\UnsafeStoreException;
@@ -85,6 +86,7 @@ interface FilesystemInterface
      * @throws InvalidArgumentException      when `$sha256` is not a SHA-256
      * @throws MiddagConflictException       when the path has a file and the call does not ask to replace it
      * @throws UnsafeStoreException          when the store cannot make one of the two promises
+     * @throws ContentsChangedException      when the store compares, and gives back other contents
      * @throws MiddagInfrastructureException when the file cannot be written
      */
     public function write(string $path, string $contents, bool $replace = false, ?string $sha256 = null): void;

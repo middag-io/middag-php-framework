@@ -1635,8 +1635,12 @@ redirect repeats.
 
 **The local file store can compare what it wrote.**
 `new LocalFilesystem($root, compareAfterWrite: true)` reads each file back and
-fails the write when it differs from what was given. It is off by default. What
-to do: nothing.
+fails the write when it differs from what was given, with a `ContentsChangedException`,
+which is a `MiddagInfrastructureException` as the other failures are. It is off by
+default. The temporary file of a process that died in the middle of a write
+(`.write-<16 letters and digits>.tmp`) leaves after a day: one write in a hundred looks
+for them in its folder. What to do: remove by hand the ones that a version before this
+one left, `.<16 letters and digits>.tmp`.
 
 **An application with no host can be stopped for maintenance.**
 `StandaloneApp::create()` takes `maintenance:`, off by default. With

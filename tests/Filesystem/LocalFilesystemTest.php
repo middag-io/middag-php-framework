@@ -400,14 +400,14 @@ final class LocalFilesystemTest extends TestCase
         $process = $this->start(
             sprintf('$comparing = new %s(%s, compareAfterWrite: true);', LocalFilesystem::class, var_export($this->root, true))
             . 'echo implode(" ", ['
-            . '$code(fn () => $comparing->write("a.txt", "given")),'
+            . '(function () use ($comparing) { try { $comparing->write("a.txt", "given"); } catch (Middag\Framework\Filesystem\ContentsChangedException $e) { return $e->getErrorCode(); } })(),'
             . '$comparing->exists("a.txt") ? "there" : "absent",'
             . '$code(fn () => $fs->write("b.txt", "given")),'
             . ']);',
             prelude: 'namespace Middag\Framework\Filesystem { function hash_file(): string { return "other"; } }',
         );
 
-        self::assertSame('failed absent written', $this->answerOf($process));
+        self::assertSame('contents_changed absent written', $this->answerOf($process));
         self::assertSame(['b.txt'], $this->namesIn(''), 'No temporary file stays.');
     }
 
@@ -417,6 +417,32 @@ final class LocalFilesystemTest extends TestCase
         $comparing->write('a.txt', 'given');
 
         self::assertSame('given', $comparing->read('a.txt'));
+    }
+
+    public function testTheTemporaryFileOfAProcessThatDiedLeavesAfterADay(): void
+    {
+        $old = ['.write-0123456789abcdef.tmp', '.0123456789abcdef.tmp', '.write-other.tmp', 'write-0123456789abcdef.tmp', '.write-0123456789abcdee.tmp.bak'];
+        $recent = '.write-fedcba9876543210.tmp';
+
+        foreach ([...$old, $recent] as $name) {
+            file_put_contents($this->root . '/' . $name, 'x');
+        }
+
+        foreach ($old as $name) {
+            touch($this->root . '/' . $name, time() - 2 * 86_400);
+        }
+
+        mkdir($this->root . '/.write-aaaaaaaaaaaaaaaa.tmp');
+        touch($this->root . '/.write-aaaaaaaaaaaaaaaa.tmp', time() - 2 * 86_400);
+
+        // One write in a hundred looks.
+        for ($write = 0; $write < 5000 && is_file($this->root . '/' . $old[0]); ++$write) {
+            $this->fs->write('a.txt', 'x', replace: true);
+        }
+
+        $left = scandir($this->root) ?: [];
+        self::assertNotContains($old[0], $left);
+        self::assertSame([], array_diff([...\array_slice($old, 1), $recent, '.write-aaaaaaaaaaaaaaaa.tmp'], $left));
     }
 
     public function testReadFailsWhenFileIsUnreadable(): void
