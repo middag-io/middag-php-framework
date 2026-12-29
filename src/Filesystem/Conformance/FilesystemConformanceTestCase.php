@@ -14,10 +14,12 @@ namespace Middag\Framework\Filesystem\Conformance;
 
 use Closure;
 use Generator;
+use InvalidArgumentException;
 use Middag\Framework\Exception\MiddagConflictException;
 use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\Framework\Filesystem\Contract\FilesystemInterface;
 use Middag\Framework\Filesystem\Contract\OpenFileInterface;
+use Middag\Framework\Filesystem\DigestMismatchException;
 use Middag\Framework\Filesystem\UnsafeStoreException;
 use MultipleIterator;
 use PHPUnit\Framework\Attributes\Test;
@@ -141,6 +143,29 @@ abstract class FilesystemConformanceTestCase extends TestCase
         $filesystem->write($path, 'first');
 
         $this->assertTakenPathIsRefused($filesystem, $path);
+    }
+
+    #[Test]
+    final public function contentsWithAnotherDigestAreRefusedAndNothingIsWritten(): void
+    {
+        $filesystem = $this->createFilesystem();
+        $path = $this->uniquePath('file.txt');
+        $digest = hash('sha256', 'first');
+
+        $refusal = $this->refusalOf(static fn () => $filesystem->write($path, 'cut', replace: true, sha256: $digest));
+        $this->assertInstanceOf(DigestMismatchException::class, $refusal);
+        $this->assertSame(DigestMismatchException::DIGEST_MISMATCH, $refusal->getErrorCode());
+        $this->assertFalse($filesystem->exists($path), 'A refused write leaves nothing.');
+
+        $filesystem->write($path, 'first', replace: true, sha256: $digest);
+        $this->assertSame('first', $filesystem->read($path));
+
+        $this->assertInstanceOf(DigestMismatchException::class, $this->refusalOf(static fn () => $filesystem->write($path, 'cut', replace: true, sha256: $digest)));
+        $this->assertInstanceOf(InvalidArgumentException::class, $this->refusalOf(static fn () => $filesystem->write($path, 'cut', replace: true, sha256: 'not a digest')), 'A text that is not a SHA-256 is an error of the caller.');
+        $this->assertSame('first', $filesystem->read($path), 'A refused write changes nothing.');
+
+        $filesystem->write($path, 'first', replace: true, sha256: strtoupper($digest));
+        $this->assertSame('first', $filesystem->read($path));
     }
 
     #[Test]

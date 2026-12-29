@@ -125,6 +125,22 @@ it, turn it off with
 default page. It holds for `redirectBack()` and for the return of a form with errors
 too. What to do: nothing, unless a page of yours has a longer query.
 
+**A file can be checked before it is written.** `FilesystemInterface::write()` has a
+fourth argument, `?string $sha256 = null`: the digest that the sender says. Contents
+with another one are refused with a `DigestMismatchException` (status 400, code
+`digest_mismatch`), and nothing is written or replaced.
+
+What to do: a call of `write()` changes nothing. A class that implements
+`FilesystemInterface` adds the argument, or PHP stops when it loads the class, and
+begins `write()` with `DigestMismatchException::check($contents, $sha256)`:
+
+- **Moodle** (`MoodledataFilesystem`): it hands the call to `LocalFilesystem`, so it
+  only passes the argument on, and that one checks.
+- **WordPress** (`WpPrivateFilesystem`): it writes by itself, so it calls the check
+  first, before it resolves the path or creates the temporary file.
+
+`FilesystemConformanceTestCase` has a clause for it.
+
 **With no host, a schedule has its turn until the work ends.** With symfony/messenger 8,
 the turn ended before the work began, so a second run could start beside the first, by
 the clock or by hand. It now ends when the work ends, well or not. A time that comes

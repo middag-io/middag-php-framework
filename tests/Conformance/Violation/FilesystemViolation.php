@@ -39,6 +39,7 @@ final class FilesystemViolation extends FilesystemConformanceTestCase implements
             'aPathThatClimbsOutOfTheRootIsRefusedAndNothingIsWritten',
             'aTakenPathIsRefusedUnlessTheCallAsksToReplace',
             'anAcceptedRiskDoesNotWriteOverATakenPath',
+            'contentsWithAnotherDigestAreRefusedAndNothingIsWritten',
             'openingAMissingFileThrowsAtTheCall',
             'anOpenFileGivesItsSizeAndItsContentInPieces',
             'aRangeOfAnOpenFileIsReadAlone',

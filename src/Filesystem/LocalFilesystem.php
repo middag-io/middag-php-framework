@@ -111,8 +111,10 @@ final readonly class LocalFilesystem implements FilesystemInterface
         return new StreamOpenFile($stream, $state['size']);
     }
 
-    public function write(string $path, string $contents, bool $replace = false): void
+    public function write(string $path, string $contents, bool $replace = false, ?string $sha256 = null): void
     {
+        DigestMismatchException::check($contents, $sha256);
+
         $resolved = $this->resolve($path);
 
         $directory = \dirname($resolved);

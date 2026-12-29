@@ -232,6 +232,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Filesystem\Contract\FilesystemInterface`
 - `Middag\Framework\Filesystem\Contract\OpenFileInterface`
 - `Middag\Framework\Filesystem\LocalFilesystem`
+- `Middag\Framework\Filesystem\DigestMismatchException`
 - `Middag\Framework\Filesystem\UnsafeStoreException`
 
 ### Form
