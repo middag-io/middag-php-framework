@@ -58,6 +58,10 @@ final class ScheduleTurns implements RecurringTurnInterface
 
         try {
             $work();
+        } catch (TurnWithoutRun $nothing) {
+            $this->forgo($declaration->id());
+
+            throw $nothing;
         } finally {
             $this->release($declaration->id());
         }

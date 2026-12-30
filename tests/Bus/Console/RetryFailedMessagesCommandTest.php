@@ -29,6 +29,9 @@ use Middag\Framework\Bus\Schedule\RepeatedTurn;
 use Middag\Framework\Bus\Schedule\ScheduleTurns;
 use Middag\Framework\Bus\Schedule\TurnStamp;
 use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
+use Middag\Framework\Bus\Transport\ScheduleTransportFactory;
+use Middag\Framework\Tests\Bus\Fixture\AsyncRoutedCommand;
+use Middag\Framework\Tests\Bus\Fixture\AsyncRoutedCommandHandler;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
 use Middag\Framework\Tests\Bus\Support\BusContainer;
 use Middag\Framework\Tests\Bus\Worker\Fixture\ProgrammedHandler;
@@ -37,6 +40,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\ClockInterface;
@@ -44,12 +48,19 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\DependencyInjection\ServiceLocator;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\PdoStore;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
+use Symfony\Component\Messenger\Event\WorkerMessageReceivedEvent;
 use Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp;
 use Symfony\Component\Messenger\Stamp\StampInterface;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
+use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
+use Symfony\Component\Scheduler\RecurringMessage;
+use Symfony\Component\Scheduler\Schedule;
 
 /**
  * A recurring command that a person repeats from the failures takes the turn of its
@@ -71,6 +82,8 @@ final class RetryFailedMessagesCommandTest extends TestCase
 
     private ArrayAdapter $state;
 
+    private MockClock $clock;
+
     /** @var list<array<string, mixed>> what the attribute of the command says, for each schedule */
     private array $schedules = [['cron' => '*/15 * * * *', 'arguments' => ['value' => 'x']]];
 
@@ -83,6 +96,7 @@ final class RetryFailedMessagesCommandTest extends TestCase
         $this->database = (string) tempnam(sys_get_temp_dir(), 'mfw-repeat-');
         $this->locks = new PdoStore(new PDO('sqlite::memory:'));
         $this->state = new ArrayAdapter();
+        $this->clock = new MockClock('2026-05-01 00:00:00 UTC');
         ProgrammedHandler::reset();
     }
 
@@ -218,6 +232,111 @@ final class RetryFailedMessagesCommandTest extends TestCase
         self::assertSame(['x' => 3, 'y' => 0, 'says' => 0, 'none' => 3], $codes, 'one that fits no schedule waits for them all');
     }
 
+    /**
+     * The scheduler is late: 00:15 is due, and a person repeats a failure at 00:16.
+     *
+     * @param list<string> $run what the scheduler still runs at 00:17
+     */
+    #[Test]
+    #[TestWith(['x', false, ['y']])]
+    #[TestWith(['x', true, ['x', 'y']])]
+    #[TestWith(['by hand', false, ['x', 'y']])]
+    #[TestWith(['by hand', true, ['x', 'y']])]
+    public function onlyTheScheduleWhoseCommandRanWellHasItsTimeCovered(string $value, bool $fails, array $run): void
+    {
+        $this->schedules = [
+            ['cron' => '*/15 * * * *', 'arguments' => ['value' => 'x']],
+            ['cron' => '*/15 * * * *', 'arguments' => ['value' => 'y']],
+        ];
+        self::assertSame([], $this->schedulerRuns(), 'it begins');
+        $id = $this->hasFailed(new RecordCommand($value));
+        ProgrammedHandler::$program = static fn (): null => $fails ? throw new RuntimeException('down') : null;
+
+        $this->clock->modify('2026-05-01 00:16:00 UTC');
+        $this->repeat([$id]);
+        self::assertSame(1, ProgrammedHandler::$calls);
+
+        $this->clock->modify('2026-05-01 00:17:00 UTC');
+        self::assertSame($run, $this->schedulerRuns());
+    }
+
+    /** The turn of the first one is free and the one of the second is not: nothing ran. */
+    #[Test]
+    public function aTurnTakenInVainCoversNothing(): void
+    {
+        $this->schedules = [
+            ['cron' => '*/15 * * * *', 'arguments' => ['value' => 'x']],
+            ['cron' => '*/15 * * * *', 'arguments' => ['value' => 'y']],
+        ];
+        self::assertSame([], $this->schedulerRuns());
+        $id = $this->hasFailed(new RecordCommand('by hand'));
+        $this->clock->modify('2026-05-01 00:16:00 UTC');
+        $this->takeTheTurn(function () use ($id, &$code): void {
+            $code = $this->repeat([$id])->getStatusCode();
+        }, 1);
+
+        self::assertSame(3, $code);
+        self::assertContains('x', $this->schedulerRuns());
+    }
+
+    /** A number that is written in another way is another command. */
+    #[Test]
+    #[TestWith(['10', 0])]
+    #[TestWith(['1e1', 3])]
+    #[TestWith(['010', 3])]
+    #[TestWith(['10.0', 3])]
+    public function theSameCommandIsTheOneWithTheVerySameValues(string $value, int $code): void
+    {
+        $this->schedules = [
+            ['cron' => '*/15 * * * *', 'arguments' => ['value' => '10']],
+            ['cron' => '0 3 * * *', 'arguments' => ['value' => 'y']],
+        ];
+        $id = $this->hasFailed(new RecordCommand($value));
+        $this->takeTheTurn(function () use ($id, &$answer): void {
+            $answer = $this->repeat([$id])->getStatusCode();
+        }, 1);
+
+        self::assertSame($code, $answer);
+    }
+
+    #[Test]
+    public function aFailureOfAnotherClassDoesNotWaitForTheTurn(): void
+    {
+        $id = $this->hasFailed(new AsyncRoutedCommand('free'));
+        $this->takeTheTurn(function () use ($id, &$code): void {
+            $code = $this->repeat([$id])->getStatusCode();
+        });
+
+        self::assertSame(0, $code);
+        self::assertSame([], $this->kept());
+    }
+
+    /** The worker ends in the middle, with no event of the end of the work. */
+    #[Test]
+    #[TestWith([WorkerMessageReceivedEvent::class, -30_000])]
+    #[TestWith([WorkerMessageHandledEvent::class, 0])]
+    public function whenAnotherListenerThrowsTheTurnComesBackAndNobodyStaysInTheWorker(string $event, int $priority): void
+    {
+        $id = $this->hasFailed(new RecordCommand('x'));
+        $command = $this->command();
+        $events = (static fn (): mixed => $command->events)->bindTo(null, RetryFailedMessagesCommand::class)();
+        self::assertInstanceOf(EventDispatcherInterface::class, $events);
+        $before = \count($events->getListeners(WorkerMessageReceivedEvent::class));
+        $events->addListener($event, $throws = static fn (): never => throw new RuntimeException('the listener failed'), $priority);
+        $caught = null;
+
+        try {
+            (new CommandTester($command))->execute(['id' => [$id], '--force' => true], ['interactive' => false]);
+        } catch (RuntimeException $runtimeException) {
+            $caught = $runtimeException->getMessage();
+        }
+
+        $events->removeListener($event, $throws);
+        self::assertSame('the listener failed', $caught);
+        self::assertCount($before, $events->getListeners(WorkerMessageReceivedEvent::class));
+        self::assertTrue($this->takeTheTurn(static fn (): null => null));
+    }
+
     #[Test]
     public function whatIsNotRecurringTakesNoTurn(): void
     {
@@ -279,9 +398,41 @@ final class RetryFailedMessagesCommandTest extends TestCase
         return $command;
     }
 
-    private function takeTheTurn(Closure $work): bool
+    /**
+     * A new process of the scheduler, which runs all that is due.
+     *
+     * @return list<string> the values of the commands that it gave
+     */
+    private function schedulerRuns(): array
     {
-        return $this->container()->get('test.turn')->run($this->declaration(), static function () use ($work): void {
+        $schedule = new Schedule();
+
+        foreach (array_keys($this->schedules) as $which) {
+            $schedule->add(RecurringMessage::cron((string) $this->schedules[$which]['cron'], $this->declaration($which)->createEnvelope()));
+        }
+
+        $turns = new ScheduleTurns(new LockFactory($this->locks), $this->state, $this->clock, 'app');
+        $transport = (new ScheduleTransportFactory(new ServiceLocator(['default' => static fn (): Schedule => $schedule]), $this->clock, $turns, new NullLogger()))
+            ->createTransport('schedule://default', [], new PhpSerializer());
+        $values = [];
+
+        while (($envelopes = iterator_to_array($transport->get(), false)) !== []) {
+            foreach ($envelopes as $envelope) {
+                $message = $envelope->getMessage();
+                self::assertInstanceOf(RecordCommand::class, $message);
+                $values[] = $message->value;
+                $transport->ack($envelope);
+            }
+        }
+
+        sort($values);
+
+        return $values;
+    }
+
+    private function takeTheTurn(Closure $work, int $which = 0): bool
+    {
+        return $this->container()->get('test.turn')->run($this->declaration($which), static function () use ($work): void {
             $work();
         });
     }
@@ -314,24 +465,23 @@ final class RetryFailedMessagesCommandTest extends TestCase
 
     private function container(): ContainerBuilder
     {
-        $clock = new MockClock('2026-05-01 00:00:00 UTC');
         $locks = new LockFactory($this->locks);
         $services = [
-            ClockInterface::class => $clock,
-            ScheduleTurns::class => new ScheduleTurns($locks, $this->state, $clock, 'app'),
+            ClockInterface::class => $this->clock,
+            ScheduleTurns::class => new ScheduleTurns($locks, $this->state, $this->clock, 'app'),
             RecurringTurnStoreInterface::class => new CacheTurnStore($locks, $this->state, 'app'),
             DbalConnection::class => $this->connection(),
         ];
 
         $container = BusContainer::build(
-            [ProgrammedHandler::class],
+            [ProgrammedHandler::class, AsyncRoutedCommandHandler::class],
             new MessengerOptions(
                 transports: [
                     'async' => new TransportOptions('doctrine://default'),
                     'failed' => new TransportOptions('doctrine://default?queue_name=failed'),
                 ],
                 failureTransport: 'failed',
-                routing: [RecordCommand::class => ['async']],
+                routing: [RecordCommand::class => ['async'], AsyncRoutedCommand::class => ['async']],
             ),
             function (ContainerBuilder $container) use ($services): void {
                 $container->getDefinition(MessengerConsoleCommands::FAILED_RETRY)->setPublic(true);
