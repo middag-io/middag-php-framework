@@ -47,7 +47,7 @@ use Throwable;
  * A store that does not answer stops no work: the log says it, and the run goes on
  * with no turn.
  *
- * @api `run()`, for a host whose scheduler already has the turn of the process; the rest is internal
+ * @api `run()`, `goesOn()` and `ended()`, for a host; the rest is internal
  */
 final class QueuedTurns implements EventSubscriberInterface
 {
@@ -95,6 +95,39 @@ final class QueuedTurns implements EventSubscriberInterface
         }
 
         return true;
+    }
+
+    /**
+     * The work will be delivered again after `$waitSeconds`, so its turn goes on.
+     * The worker says it by its events; this is for a host that delivers a lost
+     * message again by itself. A message with no turn changes nothing.
+     */
+    public function goesOn(Envelope $envelope, int $waitSeconds = 0): void
+    {
+        $this->renew($envelope, max(0, $waitSeconds) + $this->secondsOf($envelope));
+    }
+
+    /**
+     * The work of `$transport` ended, well or not, and does not run again by
+     * itself. The worker says it by its events; this is for a host that gives a
+     * lost message up by itself. A message with no turn changes nothing.
+     */
+    public function ended(Envelope $envelope, string $transport): void
+    {
+        $stamp = $envelope->last(TurnStamp::class);
+
+        if (!$stamp instanceof TurnStamp) {
+            return;
+        }
+
+        // Only a queue that the run went to ends it. The worker of the schedule says
+        // "handled" too, in symfony/messenger 8 with the stamps of what it sent, and
+        // so does who repeats a run from the failure transport.
+        $this->change($stamp, static function (array $turn) use ($transport): ?array {
+            $left = array_values(array_diff($turn['in'], [$transport]));
+
+            return $left === [] ? null : ['in' => $left] + $turn;
+        });
     }
 
     /**
@@ -198,7 +231,7 @@ final class QueuedTurns implements EventSubscriberInterface
     public function onRetried(WorkerMessageRetriedEvent $event): void
     {
         $envelope = $event->getEnvelope();
-        $this->renew($envelope, intdiv($envelope->last(DelayStamp::class)?->getDelay() ?? 0, 1000) + $this->secondsOf($envelope));
+        $this->goesOn($envelope, intdiv($envelope->last(DelayStamp::class)?->getDelay() ?? 0, 1000));
     }
 
     /**
@@ -206,26 +239,9 @@ final class QueuedTurns implements EventSubscriberInterface
      */
     public function onEnd(WorkerMessageFailedEvent|WorkerMessageHandledEvent $event): void
     {
-        $envelope = $event->getEnvelope();
-        $stamp = $envelope->last(TurnStamp::class);
-
-        if (!$stamp instanceof TurnStamp) {
-            return;
+        if (!$event instanceof WorkerMessageFailedEvent || !$event->willRetry()) {
+            $this->ended($event->getEnvelope(), $event->getReceiverName());
         }
-
-        if ($event instanceof WorkerMessageFailedEvent && $event->willRetry()) {
-            return;
-        }
-
-        // Only a queue that the run went to ends it. The worker of the schedule says
-        // "handled" too, in symfony/messenger 8 with the stamps of what it sent, and
-        // so does who repeats a run from the failure transport.
-        $receiver = $event->getReceiverName();
-        $this->change($stamp, static function (array $turn) use ($receiver): ?array {
-            $left = array_values(array_diff($turn['in'], [$receiver]));
-
-            return $left === [] ? null : ['in' => $left] + $turn;
-        });
     }
 
     public static function getSubscribedEvents(): array

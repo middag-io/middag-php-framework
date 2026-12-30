@@ -307,6 +307,33 @@ final class QueuedTurnsTest extends TestCase
         self::assertFalse($this->tick());
     }
 
+    #[Test]
+    public function aHostThatDeliversOrGivesUpByItselfSaysSo(): void
+    {
+        $container = $this->container();
+        $declaration = $this->declaration();
+        $sent = null;
+        $container->get(RecurringTurnInterface::class)->run($declaration, static function () use ($container, $declaration, &$sent): void {
+            $sent = $container->get('messenger.bus.default')->dispatch($declaration->createEnvelope());
+        });
+        self::assertInstanceOf(Envelope::class, $sent);
+        $turns = $container->get('test.turns');
+        self::assertInstanceOf(QueuedTurns::class, $turns);
+
+        $turns->goesOn($sent, 7200);
+        $this->clock->sleep(86_400 + 7199);
+        self::assertFalse($this->tick());
+
+        $turns->ended($sent, 'another');
+        self::assertFalse($this->tick());
+
+        $turns->ended($sent, 'async');
+        self::assertTrue($this->tick());
+
+        $turns->ended(new Envelope(new RecordCommand('x')), 'async');
+        self::assertFalse($this->tick(), 'a message with no turn ends none');
+    }
+
     /** In symfony/messenger 8 the worker of the schedule says it with the stamps of what it sent. */
     #[Test]
     public function whoSentTheRunDoesNotEndIt(): void
@@ -456,6 +483,7 @@ final class QueuedTurnsTest extends TestCase
                     ->setFactory([self::class, 'same'])
                     ->setArguments([new Reference(ScheduleTurns::class)])
                     ->setPublic(true);
+                $container->setAlias('test.turns', QueuedTurns::class)->setPublic(true);
             },
         );
 

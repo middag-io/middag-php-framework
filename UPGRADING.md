@@ -43,7 +43,8 @@ What to do:
 - see that a worker reads the queue. With none, the schedule waits up to those 24 hours;
 - an adapter of a host: bind a `RecurringTurnStoreInterface` that passes
   `RecurringTurnStoreConformanceTestCase`, and dispatch `createEnvelope()` in the place of
-  `createCommand()`. Without the store, nothing changes.
+  `createCommand()`. Where the host delivers a lost message again or gives it up by itself,
+  say so with `QueuedTurns::goesOn()` and `ended()`. Without the store, nothing changes.
 
 **The text of an error of sending an e-mail is ours, whatever the DSN names.** It was
 already so over SMTP. The class and the code of the exception do not change, and
