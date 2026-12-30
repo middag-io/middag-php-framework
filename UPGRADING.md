@@ -31,8 +31,9 @@ before the person saves. `props['meta']` is an object now, also when it is empty
 empty array, which reached the page as a list.
 
 What to do: a page that gives the props to `BlockBuilder::formPanel()` one by one passes
-`meta` in `$data`, with `errors`. Code that joins `props['meta']` with an array casts it
-first.
+`meta` in `$data`, with `errors`. **This breaks code that treats `props['meta']` as an
+array:** `$meta + [...]`, `array_merge($meta, ...)` and `$meta['x'] = ...` are now a fatal
+error. Cast it first: `(array) $form['meta'] + [...]`.
 
 ### To 2.0.0-rc.47
 
