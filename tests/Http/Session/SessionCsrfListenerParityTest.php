@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Session;
 
+use Closure;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Attribute\Csrf;
 use Middag\Framework\Http\Auth\SessionAuthenticator;
@@ -204,13 +205,13 @@ final class SessionCsrfListenerParityTest extends TestCase
         $this->kernel->handle($this->withSessionCookie($this->request('GET', [], '/inbox')), HttpKernelInterface::MAIN_REQUEST, true);
 
         $flash = InertiaManager::getShared()['flash'] ?? null;
-        self::assertNotNull($flash, 'the flash listener shares the flash on the next request');
-        self::assertStringContainsString('Saved', json_encode($flash, \JSON_THROW_ON_ERROR), 'the message crossed the redirect');
+        self::assertInstanceOf(Closure::class, $flash, 'the flash listener shares the flash on the next request');
+        self::assertStringContainsString('Saved', json_encode($flash(), \JSON_THROW_ON_ERROR), 'the message crossed the redirect');
 
         InertiaManager::flush();
         $this->kernel->handle($this->withSessionCookie($this->request('GET', [], '/inbox')), HttpKernelInterface::MAIN_REQUEST, true);
 
-        self::assertStringNotContainsString('Saved', json_encode(InertiaManager::getShared()['flash'] ?? [], \JSON_THROW_ON_ERROR), 'a flash lives for one request only');
+        self::assertStringNotContainsString('Saved', json_encode(InertiaManager::getShared()['flash'](), \JSON_THROW_ON_ERROR), 'a flash lives for one request only');
     }
 
     #[Test]

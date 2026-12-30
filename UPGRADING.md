@@ -35,6 +35,16 @@ What to do: a page that gives the props to `BlockBuilder::formPanel()` one by on
 array:** `$meta + [...]`, `array_merge($meta, ...)` and `$meta['x'] = ...` are now a fatal
 error. Cast it first: `(array) $form['meta'] + [...]`.
 
+**A notice waits for the page that shows it.** The messages of `flash()` were read when a
+request began, so an answer that shows no page lost them: a partial reload of another prop,
+a new version, an error, a file. They are read now only by the page that has the `flash`
+prop in its answer, and until then they wait in the session.
+
+What to do: nothing in a page of Inertia. Code that reads `InertiaManager::getShared()['flash']`
+gets a closure now, and calling it spends the messages. A page that is not of Inertia and
+shows the notices reads them from the session, with `getFlashBag()->all()`; one that does not
+show them leaves them for the next page.
+
 ### To 2.0.0-rc.47
 
 **A redirect to another site is a full page visit.** On an Inertia visit, a redirect to

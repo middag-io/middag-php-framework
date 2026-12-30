@@ -29,8 +29,13 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * It runs on `kernel.request` at priority 120, main request only: after the
  * session listener (128) and before the router (32). The `flash` prop is
  * `FlashBag::all()` as it is, a list of messages per level (two
- * `add('success')` give `{success: ['a', 'b']}`), and `errors` is what
- * {@see FlashedErrors::pull()} returns.
+ * `add('success')` give `{success: ['a', 'b']}`). It is shared as a closure, and
+ * only the page that shows the messages calls it: a redirect, an error, a file or a
+ * partial reload that does not ask for `flash` leaves them for the next page.
+ *
+ * `errors` is what {@see FlashedErrors::pull()} returns. The errors do not wait: the
+ * next request spends them, whatever it answers. They belong to the form that was just
+ * sent, and later they could show in another one.
  *
  * It reads the session only when the request carries a session cookie
  * (`hasPreviousSession()`); an anonymous request never starts a session to look
@@ -68,7 +73,7 @@ final readonly class FlashShareListener
         $session = $request->getSession();
         $flash = $session instanceof FlashBagAwareSessionInterface ? $session->getFlashBag() : null;
 
-        InertiaManager::share('flash', FlashMessages::fromArray($flash instanceof FlashBagInterface ? $flash->all() : []));
+        InertiaManager::share('flash', $flash instanceof FlashBagInterface ? static fn (): FlashMessages => FlashMessages::fromArray($flash->all()) : FlashMessages::fromArray([]));
         InertiaManager::share('errors', (new FlashedErrors($session, $this->errorsKey))->pull());
     }
 }

@@ -12,11 +12,11 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Http\Session;
 
+use Closure;
 use Middag\Framework\Http\Inertia\InertiaManager;
 use Middag\Framework\Http\Session\FlashedErrors;
 use Middag\Framework\Http\Session\FlashShareListener;
 use Middag\Ui\Form\FormErrors;
-use Middag\Ui\Shared\ValueObject\FlashMessages;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -84,10 +84,12 @@ final class FlashBagSemanticsTest extends TestCase
 
         $this->share($this->requestWithCookie($session));
 
-        $flash = InertiaManager::getShared()['flash'];
-        $this->assertInstanceOf(FlashMessages::class, $flash);
+        $prop = InertiaManager::getShared()['flash'];
+        $this->assertInstanceOf(Closure::class, $prop);
+        $this->assertCount(2, $session->getFlashBag()->peekAll(), 'nothing is read before a page asks');
+        $flash = $prop();
         $this->assertSame('{"success":["a","b"],"warning":["w"]}', json_encode($flash, \JSON_THROW_ON_ERROR));
-        $this->assertSame([], $session->getFlashBag()->peekAll(), 'sharing consumes the messages');
+        $this->assertSame([], $session->getFlashBag()->peekAll(), 'and the page consumes the messages');
     }
 
     #[Test]

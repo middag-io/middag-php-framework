@@ -179,7 +179,7 @@ final class SessionRegistrationTest extends TestCase
         $second->cookies->set('MOCKSESSID', 'previous');
         $kernel->kernel()->handle($second, HttpKernelInterface::MAIN_REQUEST, true);
 
-        $this->assertSame('{"success":["a","b"]}', json_encode(InertiaManager::getShared()['flash'], \JSON_THROW_ON_ERROR));
+        $this->assertSame('{"success":["a","b"]}', json_encode(InertiaManager::getShared()['flash'](), \JSON_THROW_ON_ERROR));
     }
 
     #[Test]
