@@ -9,6 +9,29 @@ supported releases.
 A release candidate has no support promise. This section says what a project
 that already runs one has to look at.
 
+### To 2.0.0-rc.46
+
+**`sum()` and `avg()` of the query builder may give a text.** A `decimal` total came as a
+`float`, which loses the last digits of a large amount. Now a total with a decimal point,
+or too large for an `int`, is the text that the database gave, such as `'1234.50'`. A
+whole number is still an `int`, and SQLite still gives a `float`. An average always has a
+decimal point in MySQL and in PostgreSQL, so it is a text there, also of a whole column.
+
+What to do: where the code declares `float` or `int` for the answer, or compares it with
+`===`, take the text too. Calculate money with it as text, or cast it to `float` where a
+rounded number is enough.
+
+**Of two `requiredWhen()` in one field, the last one counts on the server too.** The
+screen already received only the last. The server asked for the field when any of them
+held, so it refused a form with nothing marked on the screen. What to do: a field with two
+has only the last one now, so it may be empty where the first one asked for it. Write one
+condition that says both, such as `In` with a list, or a rule in the action.
+
+**The text of an error of sending an e-mail is ours, whatever the DSN names.** It was
+already so over SMTP. The class and the code of the exception do not change, and
+`getDebug()` has what the other side wrote. What to do: nothing, unless the code reads the
+text of the exception; read the class, the code or `getDebug()`.
+
 ### To 2.0.0-rc.45
 
 **The framework declares a place of personal data: the messages of the `doctrine://`

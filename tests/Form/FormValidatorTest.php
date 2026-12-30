@@ -100,6 +100,17 @@ final class FormValidatorTest extends TestCase
     }
 
     #[Test]
+    public function ofTwoConditionsThatRequireTheLastOneCounts(): void
+    {
+        $schema = [(new TextField('reason'))
+            ->requiredWhen('type', ConditionOperator::Eq, 'other')
+            ->requiredWhen('urgent', ConditionOperator::Eq, 'yes')];
+
+        self::assertSame([], $this->validator()->validate($schema, ['type' => 'other', 'urgent' => 'no', 'reason' => '']));
+        self::assertArrayHasKey('reason', $this->validator()->validate($schema, ['type' => 'same', 'urgent' => 'yes', 'reason' => '']));
+    }
+
+    #[Test]
     public function requiredWhenConditionMakesFieldRequired(): void
     {
         $schema = [(new TextField('reason'))->requiredWhen('type', ConditionOperator::Eq, 'other')];

@@ -200,7 +200,8 @@ abstract class AbstractField implements FieldInterface
      *
      * Appends a {@see Condition::KIND_REQUIRED_WHEN} condition. {@see FormValidator}
      * treats the field as required when it evaluates true, unless the field is
-     * hidden.
+     * hidden. With more than one, the last one counts, on the server and on the
+     * screen.
      */
     public function requiredWhen(string $field, ConditionOperator $op, mixed $value): static
     {
