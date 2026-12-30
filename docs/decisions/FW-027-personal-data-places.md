@@ -57,10 +57,13 @@ Amendment of 2026-12-30. Before it, the framework declared no place. A message t
 - **A message of the person** leaves with its fields. When it failed, or ran and the queue of a host still has its copy (`done`), an erasure removes it.
 - **A message that the person only sent**, or that somebody sent while acting as them or they sent while acting as another, leaves with its name and its time, and nothing of what it carries. An erasure keeps it (`only_sent`), because it is the work, and may be the data, of somebody else.
 - **A message that will still run (`queued`) or is being repeated now (`retrying`)** is kept: removed in the middle, it could come back when it fails again. When it works it is gone by itself, and when it fails a new request erases it.
-- **No secret leaves.** The redactor of the log reads the fields. The field stays in the copy, with its value hidden. That redactor hides an e-mail and a phone too, since the message may name another person.
+- **A field with the name of a secret, and what looks like one inside a text, are hidden.** The redactor of the log reads the fields. The field stays in the copy, with its value hidden. That redactor hides an e-mail and a phone too, since the message may name another person.
 - **The text of the failure never leaves**, for the same reason.
 
 The other tables of the framework hold data of a person only through the application. `docs/personal-data.md` lists them, so that an application knows.
+
+- **The queue is read before the failures.** A message that fails for good meanwhile is found twice, and never in neither.
+- **The reading can stop and go on.** Only the message says whose it is, so all of them are read, and the privacy tool of a host may run inside a web request. `ResumablePlaceInterface` gives a place in parts, and `PersonalData::exportPart()` and `erasePart()` do it for every place.
 
 Left out: the messages of Redis, of AMQP and of any store that cannot be read without taking the message from its worker; a message that cannot be opened, or that does not say whose it is and was sent by somebody else. The log says how many could not be opened.
 

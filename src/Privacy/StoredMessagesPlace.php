@@ -12,13 +12,14 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Privacy;
 
+use Generator;
 use Middag\Framework\Bus\Context\UserContextStamp;
 use Middag\Framework\Logging\Contract\SecretRedactorInterface;
 use Middag\Framework\Logging\FailSafeLogger;
 use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
 use Middag\Framework\Logging\Redactor\SecretTextRedactor;
-use Middag\Framework\Privacy\Contract\PersonalDataPlaceInterface;
 use Middag\Framework\Privacy\Contract\PersonalMessageInterface;
+use Middag\Framework\Privacy\Contract\ResumablePlaceInterface;
 use Middag\Framework\Privacy\Contract\StoredMessagesInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -53,8 +54,14 @@ use Throwable;
  *
  * @api
  */
-final readonly class StoredMessagesPlace implements PersonalDataPlaceInterface
+final readonly class StoredMessagesPlace implements ResumablePlaceInterface
 {
+    /** The messages that one part reads: a second or less, and far from the limit of a web request. */
+    private const int READ = 2000;
+
+    /** The items of one part of the export. */
+    private const int ITEMS = 100;
+
     private LoggerInterface $logger;
 
     private SecretRedactorInterface $redactor;
@@ -92,52 +99,103 @@ final readonly class StoredMessagesPlace implements PersonalDataPlaceInterface
 
     public function export(int|string $person): iterable
     {
-        foreach ($this->of($person) as [$stored, $class, $mine]) {
-            $item = [
-                'id' => $stored->id,
-                'message' => $class,
-                'state' => $stored->state->value,
-                'since' => $stored->since->format(DATE_ATOM),
-            ];
-
-            if ($mine instanceof PersonalMessageInterface) {
-                try {
-                    $item['fields'] = $this->fields($mine);
-                } catch (Throwable) {
-                    // One value that cannot be written never takes the copy of the others.
-                    $item['fields_not_read'] = true;
-                }
+        foreach ($this->read($person) as [$stored, $class, $mine]) {
+            if ($class !== null) {
+                yield $this->item($stored, $class, $mine);
             }
-
-            $reason = $this->reasonToKeep($stored, $mine);
-
-            yield $reason instanceof StoredMessageKept ? $item + ['kept_after_erasure' => $reason->value] : $item;
         }
     }
 
     public function erase(int|string $person): PlaceErasure
     {
+        return $this->eraseSome($person, null, PHP_INT_MAX)->erasure;
+    }
+
+    public function exportPart(int|string $person, ?string $after = null): ExportPart
+    {
+        $items = [];
+        $read = 0;
+
+        foreach ($this->read($person, $after) as [$stored, $class, $mine]) {
+            if ($class !== null) {
+                $items[] = $this->item($stored, $class, $mine);
+            }
+
+            if (++$read === self::READ || \count($items) === self::ITEMS) {
+                return new ExportPart($items, $stored->id);
+            }
+        }
+
+        return new ExportPart($items);
+    }
+
+    public function erasePart(int|string $person, ?string $after = null): ErasurePart
+    {
+        return $this->eraseSome($person, $after, self::READ);
+    }
+
+    private function eraseSome(int|string $person, ?string $after, int $limit): ErasurePart
+    {
         $erased = 0;
-        $kept = PlaceErasure::nothing();
+        $kept = [];
+        $read = 0;
+        $next = null;
 
-        foreach ($this->of($person) as [$stored, , $mine]) {
-            // One that a worker took after it was read is being repeated.
-            $reason = $this->reasonToKeep($stored, $mine) ?? ($stored->remove() ? null : StoredMessageKept::Retrying);
+        foreach ($this->read($person, $after) as [$stored, $class, $mine]) {
+            if ($class !== null) {
+                $reason = $this->reasonToKeep($stored, $mine);
+                $removed = $reason instanceof StoredMessageKept ? null : $stored->remove();
 
-            if ($reason instanceof StoredMessageKept) {
-                $kept = $kept->withKept($reason);
-            } else {
-                ++$erased;
+                if ($removed === true) {
+                    ++$erased;
+                } elseif ($reason instanceof StoredMessageKept || $removed === false) {
+                    // One that a worker took after it was read is being repeated.
+                    $kept[] = $reason ?? StoredMessageKept::Retrying;
+                }
+            }
+
+            if (++$read === $limit) {
+                $next = $stored->id;
+
+                break;
             }
         }
 
         $erasure = PlaceErasure::of(erased: $erased);
 
-        foreach (StoredMessageKept::cases() as $reason) {
-            $erasure = $erasure->withKept($reason, $kept->kept[$reason->value] ?? 0);
+        foreach ($kept as $reason) {
+            $erasure = $erasure->withKept($reason);
         }
 
-        return $erasure;
+        return new ErasurePart($erasure, $next);
+    }
+
+    /**
+     * @param class-string $class
+     *
+     * @return array<string, mixed>
+     */
+    private function item(StoredMessage $stored, string $class, ?PersonalMessageInterface $mine): array
+    {
+        $item = [
+            'id' => $stored->id,
+            'message' => $class,
+            'state' => $stored->state->value,
+            'since' => $stored->since->format(DATE_ATOM),
+        ];
+
+        if ($mine instanceof PersonalMessageInterface) {
+            try {
+                $item['fields'] = $this->fields($mine);
+            } catch (Throwable) {
+                // One value that cannot be written never takes the copy of the others.
+                $item['fields_not_read'] = true;
+            }
+        }
+
+        $reason = $this->reasonToKeep($stored, $mine);
+
+        return $reason instanceof StoredMessageKept ? $item + ['kept_after_erasure' => $reason->value] : $item;
     }
 
     private function reasonToKeep(StoredMessage $stored, ?PersonalMessageInterface $mine): ?StoredMessageKept
@@ -151,40 +209,42 @@ final readonly class StoredMessagesPlace implements PersonalDataPlaceInterface
     }
 
     /**
-     * What the person owns or sent. The third part is the message when it is of
-     * the person, and null when the person only sent it.
+     * Every message, so that who reads can stop anywhere. The second part is null
+     * when the message has nothing of the person. The third one is the message when
+     * it is of the person, and null when the person only sent it.
      *
-     * @return iterable<array{StoredMessage, class-string, null|PersonalMessageInterface}>
+     * @return Generator<int, array{StoredMessage, null|class-string, null|PersonalMessageInterface}>
      */
-    private function of(int|string $person): iterable
+    private function read(int|string $person, ?string $after = null): Generator
     {
         $unreadable = 0;
 
-        foreach ($this->store->messages() as $stored) {
-            $message = $stored->envelope?->getMessage();
+        try {
+            foreach ($this->store->messages($after) as $stored) {
+                $message = $stored->envelope?->getMessage();
 
-            try {
-                $owner = $message instanceof PersonalMessageInterface ? $message->personId() : null;
-            } catch (Throwable) {
-                $message = null;
-                $owner = null;
+                try {
+                    $owner = $message instanceof PersonalMessageInterface ? $message->personId() : null;
+                } catch (Throwable) {
+                    $message = null;
+                    $owner = null;
+                }
+
+                if ($message === null) {
+                    ++$unreadable;
+                }
+
+                yield match (true) {
+                    $message instanceof PersonalMessageInterface && $this->same($owner, $person) => [$stored, $message::class, $message],
+                    $message !== null && $this->sentBy($stored->envelope?->last(UserContextStamp::class), $person) => [$stored, $message::class, null],
+                    default => [$stored, null, null],
+                };
             }
-
-            if ($message === null) {
-                ++$unreadable;
-
-                continue;
+        } finally {
+            // Also when who reads stops before the end.
+            if ($unreadable > 0) {
+                $this->logger->warning('Some stored messages could not be opened, so it is not known whose data they have.', ['count' => $unreadable]);
             }
-
-            if ($message instanceof PersonalMessageInterface && $this->same($owner, $person)) {
-                yield [$stored, $message::class, $message];
-            } elseif ($this->sentBy($stored->envelope?->last(UserContextStamp::class), $person)) {
-                yield [$stored, $message::class, null];
-            }
-        }
-
-        if ($unreadable > 0) {
-            $this->logger->warning('Some stored messages could not be opened, so it is not known whose data they have.', ['count' => $unreadable]);
         }
     }
 

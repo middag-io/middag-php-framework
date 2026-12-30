@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus\Transport;
 
+use Generator;
 use Middag\Framework\Privacy\Contract\StoredMessagesInterface;
 use Middag\Framework\Privacy\StoredMessage;
 use Symfony\Contracts\Service\ServiceProviderInterface;
@@ -34,24 +35,48 @@ final readonly class DoctrineStoredMessages implements StoredMessagesInterface
     ) {}
 
     /**
-     * @return iterable<StoredMessage>
+     * The id of a message is the name of its transport and the id of its row.
+     *
+     * @return Generator<int, StoredMessage>
      */
-    public function messages(): iterable
+    public function messages(?string $after = null): Generator
     {
-        $names = array_keys($this->transports->getProvidedServices());
-        $read = [];
+        $transports = $this->queues();
+        $colon = (int) strrpos((string) $after, ':');
+        $name = substr((string) $after, 0, $colon);
+        $row = isset($transports[$name]) ? substr((string) $after, $colon + 1) : null;
 
-        // The failures first: two names may share a queue, and then it keeps what failed.
-        foreach ([...array_intersect($names, $this->failures), ...array_diff($names, $this->failures)] as $name) {
-            $transport = $this->transports->get($name);
-
-            if (!$transport instanceof ClaimingDoctrineTransport || isset($read[$transport->queue()])) {
+        foreach ($transports as $transport => [$queue, $failed]) {
+            if ($row !== null && $transport !== $name) {
                 continue;
             }
 
-            $read[$transport->queue()] = true;
-
-            yield from $transport->stored(\in_array($name, $this->failures, true));
+            yield from $queue->stored($transport, $failed, $row);
+            $row = null;
         }
+    }
+
+    /**
+     * Each queue once, and the ones that keep what failed last. Two names may share
+     * a queue, and then it keeps what failed.
+     *
+     * @return array<string, array{ClaimingDoctrineTransport, bool}>
+     */
+    private function queues(): array
+    {
+        $queues = [];
+
+        foreach (array_keys($this->transports->getProvidedServices()) as $name) {
+            $transport = $this->transports->get($name);
+
+            if ($transport instanceof ClaimingDoctrineTransport) {
+                $failed = \in_array($name, $this->failures, true);
+                $queues[$transport->queue()] = $failed || !isset($queues[$transport->queue()]) ? [(string) $name, $transport, $failed] : $queues[$transport->queue()];
+            }
+        }
+
+        usort($queues, static fn (array $a, array $b): int => $a[2] <=> $b[2]);
+
+        return array_combine(array_column($queues, 0), array_map(static fn (array $queue): array => [$queue[1], $queue[2]], $queues));
     }
 }

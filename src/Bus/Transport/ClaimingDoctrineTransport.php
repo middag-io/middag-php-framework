@@ -72,15 +72,18 @@ final class ClaimingDoctrineTransport extends DoctrineTransport
     }
 
     /**
-     * Every row of the queue, for who asks whose data it has. It delivers none.
+     * Every row of the queue, or the ones after a row, for who asks whose data it
+     * has. It delivers none.
+     *
+     * @param string $name the name of the transport, which begins the id of each message
      *
      * @return Generator<int, StoredMessage>
      */
-    public function stored(bool $failed): Generator
+    public function stored(string $name, bool $failed, ?string $after = null): Generator
     {
-        foreach ($this->connection->stored() as $row) {
+        foreach ($this->connection->stored($after ?? '0') as $row) {
             yield new StoredMessage(
-                $row['id'],
+                $name . ':' . $row['id'],
                 $this->open($row['body'], $row['headers']),
                 new DateTimeImmutable($row['created_at'], new DateTimeZone('UTC')),
                 match (true) {
@@ -88,7 +91,7 @@ final class ClaimingDoctrineTransport extends DoctrineTransport
                     $row['delivered'] => StoredMessageState::Retrying,
                     default => StoredMessageState::Failed,
                 },
-                fn (): bool => $this->connection->removeStored($row['id']),
+                fn (): ?bool => $this->connection->removeStored($row['id']),
             );
         }
     }

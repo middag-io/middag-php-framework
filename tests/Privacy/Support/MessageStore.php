@@ -60,9 +60,14 @@ final class MessageStore
 
     public function place(?LoggerInterface $logger = null): StoredMessagesPlace
     {
+        return new StoredMessagesPlace($this->messages(), logger: $logger);
+    }
+
+    public function messages(): DoctrineStoredMessages
+    {
         $factories = array_map(static fn (TransportInterface $transport): Closure => static fn (): TransportInterface => $transport, $this->transports);
 
-        return new StoredMessagesPlace(new DoctrineStoredMessages(new ServiceLocator($factories), ['failed']), logger: $logger);
+        return new DoctrineStoredMessages(new ServiceLocator($factories), ['failed']);
     }
 
     public function transport(string $name): TransportInterface

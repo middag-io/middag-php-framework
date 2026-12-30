@@ -31,6 +31,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 use Stringable;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
 
@@ -160,9 +161,9 @@ final class StoredMessagesPlaceTest extends TestCase
         $store = new class($removed) implements StoredMessagesInterface {
             public function __construct(private int &$removed) {}
 
-            public function messages(): iterable
+            public function messages(?string $after = null): iterable
             {
-                yield new StoredMessage(1, new Envelope(new GradeMessage(7, 'one')), new DateTimeImmutable(), StoredMessageState::Done, fn (): bool => (bool) ++$this->removed);
+                yield new StoredMessage('1', new Envelope(new GradeMessage(7, 'one')), new DateTimeImmutable(), StoredMessageState::Done, fn (): bool => (bool) ++$this->removed);
             }
         };
         $place = new StoredMessagesPlace($store);
@@ -179,7 +180,7 @@ final class StoredMessagesPlaceTest extends TestCase
     public function aWorkerThatTakesTheMessageBetweenTheReadingAndTheRemovalKeepsIt(): void
     {
         $this->store->put(7);
-        [$stored] = [...$this->store->transport('failed')->stored(true)];
+        [$stored] = [...$this->store->transport('failed')->stored('failed', true)];
         $this->assertCount(1, [...$this->store->transport('failed')->get()]);
 
         $this->assertFalse($stored->remove());
@@ -259,6 +260,71 @@ final class StoredMessagesPlaceTest extends TestCase
     }
 
     #[Test]
+    public function aMessageThatFailsDuringTheErasureIsNotLost(): void
+    {
+        $this->store->put(8);
+        $this->store->put(7, transport: 'async');
+        $seen = [];
+
+        foreach ($this->store->messages()->messages() as $message) {
+            $seen[] = $message->state->value;
+
+            if (\count($seen) === 1) {
+                [$envelope] = [...$this->store->transport('async')->get()];
+                $this->store->transport('failed')->send($envelope);
+                $this->store->transport('async')->ack($envelope);
+            }
+        }
+
+        $this->assertSame(['queued', 'failed', 'failed'], $seen, 'seen twice, and never lost');
+        $this->assertSame(1, $this->store->place()->erase(7)->erased);
+    }
+
+    #[Test]
+    public function aMessageThatSomebodyRemovedMeanwhileIsNeitherErasedNorKept(): void
+    {
+        $this->store->put(7);
+        [$stored] = [...$this->store->messages()->messages()];
+        $this->store->connection->executeStatement('DELETE FROM ' . MessageStore::TABLE);
+
+        $this->assertNull($stored->remove());
+    }
+
+    #[Test]
+    public function thePartsGiveTheSameAsTheWhole(): void
+    {
+        $this->store->connection->beginTransaction();
+
+        for ($i = 0; $i < 4100; ++$i) {
+            $this->store->put($i % 41 === 0 ? 7 : 8, transport: $i % 2 === 0 ? 'async' : 'failed');
+        }
+
+        $this->store->connection->commit();
+        $whole = $this->export(7);
+        $data = $this->data();
+
+        for ($items = [], $parts = 0, $next = null; $parts === 0 || $next !== null; ++$parts) {
+            $part = $data->exportPart(StoredMessagesPlace::name(), 7, $next);
+            $items = [...$items, ...$part->items];
+            $next = $part->next;
+        }
+
+        $this->assertCount(100, $whole);
+        $this->assertSame($whole, $items);
+        $this->assertGreaterThan(2, $parts);
+
+        for ($erased = 0, $kept = 0, $parts = 0, $next = null; $parts === 0 || $next !== null; ++$parts) {
+            $part = $data->erasePart(StoredMessagesPlace::name(), 7, $next);
+            $erased += $part->erasure->erased;
+            $kept += $part->erasure->kept['queued'] ?? 0;
+            $next = $part->next;
+        }
+
+        $this->assertSame([50, 50, 3], [$erased, $kept, $parts]);
+        $this->assertCount(50, $this->export(7));
+    }
+
+    #[Test]
     public function theContainerDeclaresItOnlyWithADoctrineTransport(): void
     {
         $this->assertSame([], $this->declared('in-memory://')->names());
@@ -274,6 +340,11 @@ final class StoredMessagesPlaceTest extends TestCase
 
         $this->assertSame([StoredMessagesPlace::name()], $data->names());
         $this->assertSame(41, $data->erase(7)->places[StoredMessagesPlace::name()]->erased);
+    }
+
+    private function data(): PersonalData
+    {
+        return new PersonalData(new ServiceLocator([StoredMessagesPlace::name() => fn (): StoredMessagesPlace => $this->store->place()]));
     }
 
     private function declared(string $dsn, ?callable $customize = null): PersonalData

@@ -24,20 +24,23 @@ use Symfony\Component\Messenger\Envelope;
 final readonly class StoredMessage
 {
     /**
-     * @param int|string        $id       the id of the message in the store
+     * @param string            $id       the id of the message, which no other one of the store has, and with which the reading goes on
      * @param null|Envelope     $envelope null when the message cannot be opened
      * @param DateTimeImmutable $since    when the store received it: for one that failed, the time of the failure
-     * @param Closure(): bool   $remove   removes it, and answers false when a worker took it first or it is no longer there
+     * @param Closure(): ?bool  $remove   removes it: true when it did, false when a worker has it, and null when it was no longer there
      */
     public function __construct(
-        public int|string $id,
+        public string $id,
         public ?Envelope $envelope,
         public DateTimeImmutable $since,
         public StoredMessageState $state,
         private Closure $remove,
     ) {}
 
-    public function remove(): bool
+    /**
+     * @return null|bool true when it is gone by this call, false when a worker has it, and null when it was no longer there
+     */
+    public function remove(): ?bool
     {
         return ($this->remove)();
     }

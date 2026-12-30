@@ -57,6 +57,6 @@ final class PersonalDataPlaceOfSentMessagesTest extends PersonalDataPlaceConform
         $id = (string) (5000 + (int) $this->store->lastId());
         $this->store->connection->executeStatement('UPDATE ' . MessageStore::TABLE . ' SET id = ? WHERE id = ?', [$id, $this->store->lastId()]);
 
-        return $id;
+        return 'failed:' . $id;
     }
 }

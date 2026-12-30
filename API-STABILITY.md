@@ -547,8 +547,11 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Privacy\Conformance\PersonalDataPlaceConformanceTestCase`
 - `Middag\Framework\Privacy\Contract\PersonalDataPlaceInterface`
 - `Middag\Framework\Privacy\Contract\PersonalMessageInterface`
+- `Middag\Framework\Privacy\Contract\ResumablePlaceInterface`
 - `Middag\Framework\Privacy\Contract\StoredMessagesInterface`
+- `Middag\Framework\Privacy\ErasurePart`
 - `Middag\Framework\Privacy\ErasureResult`
+- `Middag\Framework\Privacy\ExportPart`
 - `Middag\Framework\Privacy\ExportResult`
 - `Middag\Framework\Privacy\PersonalData`
 - `Middag\Framework\Privacy\PlaceErasure`
@@ -753,6 +756,7 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Middag\Framework\Persistence\Contract\RepositoryInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Persistence\Contract\ResultInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Privacy\Contract\PersonalDataPlaceInterface` | - | `@api` or `@internal` by its own tag | not a host port: a module writes one for each place where it keeps data of a person (`Privacy\Conformance\PersonalDataPlaceConformanceTestCase`) |
+| `Middag\Framework\Privacy\Contract\ResumablePlaceInterface` | - | `@api` or `@internal` by its own tag | not a host port: a place that reads in parts |
 | `Middag\Framework\Privacy\Contract\PersonalMessageInterface` | - | `@api` or `@internal` by its own tag | not a host port: a message says by it whose data it carries |
 | `Middag\Framework\Shared\Contract\DtoInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 

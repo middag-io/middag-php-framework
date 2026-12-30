@@ -179,16 +179,16 @@ final class ClaimingConnection extends Connection
     }
 
     /**
-     * Every row of the queue in the order of the ids, also the ones that wait for
-     * their time, read in pages and left as they are. Nothing while the bridge has
+     * Every row of the queue after an id, in the order of the ids, also the ones that
+     * wait for their time, read in pages and left as they are. Nothing while the bridge has
      * not created the table.
      *
      * @return Generator<int, array{id: string, body: string, headers: string, created_at: string, delivered: bool}>
      */
-    public function stored(): Generator
+    public function stored(string $after = '0'): Generator
     {
         $sql = sprintf('SELECT id, body, headers, created_at, CASE WHEN delivered_at >= ? THEN 1 ELSE 0 END AS delivered FROM %s WHERE queue_name = ? AND id > ? ORDER BY id ASC LIMIT %d', $this->configuration['table_name'], self::PAGE);
-        $last = 0;
+        $last = $after;
 
         do {
             $rows = $this->guarded(function () use ($sql, $last): array {
@@ -208,15 +208,19 @@ final class ClaimingConnection extends Connection
     }
 
     /**
-     * Removes a row that no worker holds. False when one does, or when it is gone.
+     * Removes a row that no worker holds.
+     *
+     * @return null|bool false when a worker holds it, and null when it was no longer there
      */
-    public function removeStored(string $id): bool
+    public function removeStored(string $id): ?bool
     {
-        return $this->guarded(fn (): bool => $this->driverConnection->executeStatement(
+        $removed = $this->guarded(fn (): bool => $this->driverConnection->executeStatement(
             sprintf('DELETE FROM %s WHERE id = ? AND queue_name = ? AND (delivered_at IS NULL OR delivered_at < ?)', $this->configuration['table_name']),
             [$id, $this->configuration['queue_name'], $this->deliveredSince()],
             [2 => Types::DATETIME_IMMUTABLE],
         ) > 0);
+
+        return $removed || $this->guarded(fn (): bool => $this->driverConnection->fetchOne(sprintf('SELECT 1 FROM %s WHERE id = ? AND queue_name = ?', $this->configuration['table_name']), [$id, $this->configuration['queue_name']]) !== false) ? $removed : null;
     }
 
     /**
