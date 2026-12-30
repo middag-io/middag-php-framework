@@ -20,7 +20,7 @@ use Throwable;
 
 /**
  * An error of sending with a text of ours. What the other side wrote stays in
- * `getDebug()`, for who asks, and the class and the code stay the same.
+ * `getDebug()`, for who asks. The class of Symfony and the code stay the same.
  *
  * @internal
  */

@@ -46,8 +46,8 @@ What to do:
   `createCommand()`. Where the host delivers a lost message again or gives it up by itself,
   say so with `QueuedTurns::goesOn()` and `ended()`. Without the store, nothing changes.
 
-**The text of an error of sending an e-mail is ours, whatever the DSN names.** It was
-already so over SMTP. The class and the code of the exception do not change, and
+**The text of an error of sending an e-mail is ours, in every
+transport.** The class and the code of the exception do not change, and
 `getDebug()` has what the other side wrote. What to do: nothing, unless the code reads the
 text of the exception; read the class, the code or `getDebug()`.
 

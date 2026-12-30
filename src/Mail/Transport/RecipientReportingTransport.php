@@ -30,6 +30,7 @@ use Symfony\Component\Mime\RawMessage;
  * a refusal this one asks the server about each recipient, with no message, and
  * throws a {@see RefusedRecipientsException} with all that it refuses for good. A
  * recipient that it only takes later, such as over a limit, is not one of them.
+ * The text of any other error is ours ({@see SendingFailure}).
  *
  * @internal built by `MailerFactory`
  */
@@ -57,6 +58,8 @@ final readonly class RecipientReportingTransport implements TransportInterface
             $exception->appendDebug($refusal->getDebug());
 
             throw $exception;
+        } catch (TransportExceptionInterface $failure) {
+            throw SendingFailure::of($failure);
         }
     }
 

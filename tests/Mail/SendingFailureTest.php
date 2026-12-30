@@ -14,8 +14,11 @@ namespace Middag\Framework\Tests\Mail;
 
 use Middag\Framework\Mail\MailerFactory;
 use Middag\Framework\Mail\Transport\OwnFailureTransport;
+use Middag\Framework\Mail\Transport\RecipientReportingTransport;
 use Middag\Framework\Mail\Transport\SendingFailure;
+use Middag\Framework\Tests\Http\Client\Support\ServerProcess;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
@@ -27,9 +30,11 @@ use Symfony\Component\Mailer\Exception\HttpTransportException;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\Mailer\SentMessage;
+use Symfony\Component\Mailer\Transport;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 use Symfony\Component\Mime\Email;
 use Symfony\Component\Mime\RawMessage;
+use Symfony\Contracts\HttpClient\ResponseInterface;
 use Throwable;
 
 /**
@@ -39,6 +44,7 @@ use Throwable;
  */
 #[CoversClass(SendingFailure::class)]
 #[CoversClass(OwnFailureTransport::class)]
+#[CoversClass(RecipientReportingTransport::class)]
 #[CoversClass(MailerFactory::class)]
 final class SendingFailureTest extends TestCase
 {
@@ -87,6 +93,48 @@ final class SendingFailureTest extends TestCase
         array_map(self::assertSaysNothingOfTheMessage(...), $logger->errors);
     }
 
+    /** @param null|'leaves'|'no-login' $mode null when nobody is at the port */
+    #[Test]
+    #[DataProvider('serversThatFail')]
+    public function theErrorOfOneMailServerHasOurText(?string $mode, int $code): void
+    {
+        if (!\function_exists('proc_open')) {
+            self::markTestSkipped('proc_open is unavailable.');
+        }
+
+        $port = ServerProcess::freePort();
+        $log = (string) tempnam(sys_get_temp_dir(), 'mfw-smtp-');
+        $server = $mode === null ? null : new ServerProcess([PHP_BINARY, __DIR__ . '/Support/smtp_server.php', (string) $port, $log, $mode], $port);
+        $dsn = 'smtp://shop-user:shop-word@127.0.0.1:' . $port;
+
+        try {
+            $theirs = self::failureOf(Transport::fromDsn($dsn));
+            $failure = self::failureOf(MailerFactory::transport($dsn));
+        } finally {
+            $server?->stop();
+            unlink($log);
+        }
+
+        self::assertSame(TransportException::class, $failure::class);
+        self::assertSame($theirs::class, $failure::class);
+        self::assertSame([$code, $code], [$theirs->getCode(), $failure->getCode()]);
+        self::assertSame('The message was not sent: the mail transport failed.', $failure->getMessage());
+        self::assertNotInstanceOf(Throwable::class, $failure->getPrevious());
+        self::assertStringContainsString($theirs->getMessage(), $failure->getDebug());
+    }
+
+    /**
+     * @return iterable<string, array{null|string, int}>
+     */
+    public static function serversThatFail(): iterable
+    {
+        yield 'it refuses the user' => ['no-login', 535];
+
+        yield 'it leaves in the middle' => ['leaves', 0];
+
+        yield 'nobody is at the port' => [null, 0];
+    }
+
     #[Test]
     public function theErrorOfAServiceKeepsItsClassItsStatusAndItsAnswer(): void
     {
@@ -107,6 +155,10 @@ final class SendingFailureTest extends TestCase
         $failure = SendingFailure::of(new HttpTransportException(self::THEIRS, $response));
 
         self::assertSame('The mail service gave no answer.', $failure->getMessage());
+
+        $zero = $this->createStub(ResponseInterface::class);
+        $zero->method('getStatusCode')->willReturn(0);
+        self::assertSame('The mail service gave no answer.', SendingFailure::of(new HttpTransportException(self::THEIRS, $zero))->getMessage());
     }
 
     private static function assertSaysNothingOfTheMessage(Throwable $failure): void

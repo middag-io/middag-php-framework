@@ -94,6 +94,7 @@ final class RefusedRecipientsTest extends TestCase
     public function aRefusalThatIsNotOfARecipientStaysAsItIs(): void
     {
         $this->expectException(UnexpectedResponseException::class);
+        $this->expectExceptionMessage('It answered 553 5.7.1.');
 
         MailerFactory::transport($this->dsn())->send($this->email('no-rui@example.org')->from('refused@example.com'));
     }

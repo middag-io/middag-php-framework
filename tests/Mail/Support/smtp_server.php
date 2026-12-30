@@ -14,8 +14,12 @@ declare(strict_types=1);
 // asks to try later for "later-", leaves after a second "leave-", says that it
 // takes addresses that are not ASCII, and writes in the log each command and the subject of each message it takes.
 //
-// Usage: smtp_server.php <port> <log>
+// With "no-login" it refuses every user, and with "leaves" it leaves when the
+// message begins, with no answer.
+//
+// Usage: smtp_server.php <port> <log> [no-login|leaves]
 [, $port, $log] = $argv;
+$mode = $argv[3] ?? '';
 
 $server = stream_socket_server('tcp://127.0.0.1:' . (int) $port);
 
@@ -46,6 +50,10 @@ while (false !== ($client = @stream_socket_accept($server, 60))) {
             continue;
         }
 
+        if ('leaves' === $mode && str_starts_with($line, 'MAIL FROM')) {
+            break;
+        }
+
         if (str_starts_with($line, 'RCPT TO:<leave-') && 2 === ++$leaves) {
             fwrite($client, "421 bye\r\n");
 
@@ -53,6 +61,8 @@ while (false !== ($client = @stream_socket_accept($server, 60))) {
         }
 
         fwrite($client, match (true) {
+            'no-login' === $mode && str_starts_with($line, 'EHLO') => "250-test\r\n250 AUTH PLAIN\r\n",
+            str_starts_with($line, 'AUTH') => "535 5.7.8 shop-user of ana@example.org: not accepted\r\n",
             str_starts_with($line, 'EHLO') => "250-test\r\n250 SMTPUTF8\r\n",
             str_starts_with($line, 'RCPT TO:<later-') => "452 4.5.3 too many recipients\r\n",
             str_starts_with($line, 'RCPT TO:<leave-') => "550 5.1.1 unknown\r\n",
