@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Session;
 
 use Middag\Framework\Http\Inertia\InertiaManager;
+use Middag\Framework\Http\Inertia\InertiaVersionManager;
 use Middag\Ui\Form\FormErrors;
 use Middag\Ui\Shared\ValueObject\FlashMessages;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
@@ -35,7 +36,8 @@ use Symfony\Component\HttpKernel\KernelEvents;
  *
  * `errors` is what {@see FlashedErrors::pull()} returns. The errors do not wait: the
  * next request spends them, whatever it answers. They belong to the form that was just
- * sent, and later they could show in another one.
+ * sent, and later they could show in another one. Only a visit from before a new version
+ * leaves them, because the browser loads that same page again.
  *
  * It reads the session only when the request carries a session cookie
  * (`hasPreviousSession()`); an anonymous request never starts a session to look
@@ -74,6 +76,7 @@ final readonly class FlashShareListener
         $flash = $session instanceof FlashBagAwareSessionInterface ? $session->getFlashBag() : null;
 
         InertiaManager::share('flash', $flash instanceof FlashBagInterface ? static fn (): FlashMessages => FlashMessages::fromArray($flash->all()) : FlashMessages::fromArray([]));
-        InertiaManager::share('errors', (new FlashedErrors($session, $this->errorsKey))->pull());
+        // The browser loads the page again at once, and that one shows them.
+        InertiaManager::share('errors', InertiaVersionManager::isOutdated($request) ? new FormErrors() : (new FlashedErrors($session, $this->errorsKey))->pull());
     }
 }

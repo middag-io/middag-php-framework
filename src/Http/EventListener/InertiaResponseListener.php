@@ -162,7 +162,7 @@ final class InertiaResponseListener
             return;
         }
 
-        if ($this->versionMismatch($request)) {
+        if (InertiaVersionManager::isOutdated($request)) {
             $event->setResponse($this->locationResponse($request, $response));
 
             return;
@@ -220,13 +220,6 @@ final class InertiaResponseListener
     private static function addressOf(Response $response): ?string
     {
         return $response->headers->get('X-Inertia-Location') ?? $response->headers->get('Location');
-    }
-
-    private function versionMismatch(Request $request): bool
-    {
-        return $request->isMethod('GET')
-            && $request->headers->has('X-Inertia-Version')
-            && $request->headers->get('X-Inertia-Version') !== InertiaVersionManager::getVersion();
     }
 
     private function locationResponse(Request $request, Response $original): Response

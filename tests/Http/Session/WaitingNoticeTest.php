@@ -16,10 +16,12 @@ use Closure;
 use Middag\Framework\Http\Inertia\InertiaConfiguration;
 use Middag\Framework\Http\Inertia\InertiaManager;
 use Middag\Framework\Http\Inertia\InertiaResponse;
+use Middag\Framework\Http\Session\FlashedErrors;
 use Middag\Framework\Http\Session\FlashShareListener;
 use Middag\Framework\Tests\Http\Session\Fixture\AttachSessionListener;
 use Middag\Framework\Tests\Http\Support\KernelHarness;
 use Middag\Framework\Tests\Http\Support\StandaloneSession;
+use Middag\Ui\Form\FormErrors;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -82,6 +84,10 @@ final class WaitingNoticeTest extends TestCase
 
         yield 'a new version' => [409, self::page(...), ['X-Inertia-Version' => 'of-yesterday']];
 
+        yield 'a page that the client asks for ahead' => [200, self::page(...), ['Purpose' => 'prefetch']];
+
+        yield 'a page that the browser asks for ahead' => [200, self::page(...), ['Sec-Purpose' => 'prefetch;prerender']];
+
         yield 'a page that fails while it is made' => [500, static fn (): InertiaResponse => new InertiaResponse('Orders', ['orders' => static fn (): never => throw new RuntimeException('No orders.')])];
 
         yield 'an exception' => [500, static fn (): never => throw new RuntimeException('No orders.')];
@@ -120,6 +126,69 @@ final class WaitingNoticeTest extends TestCase
         yield 'a partial visit that asks for it' => [['X-Inertia-Partial-Component' => 'Orders', 'X-Inertia-Partial-Data' => 'orders,flash']];
 
         yield 'a partial visit for another page, which gets a whole one' => [['X-Inertia-Partial-Component' => 'Bills', 'X-Inertia-Partial-Data' => 'orders']];
+    }
+
+    #[Test]
+    public function onlyTheHeadersOfAPageLeaveTheNotice(): void
+    {
+        $session = self::sessionWithANotice();
+
+        self::assertSame(200, self::ask($session, self::page(...), method: 'HEAD')->getStatusCode());
+        self::assertSame(['Paid.'], self::noticesOf(self::ask($session, self::page(...))));
+    }
+
+    /** The client may show the page that it asked for ahead: the prop has its form, with nothing in it. */
+    #[Test]
+    public function aPageAskedForAheadHasTheEmptyProp(): void
+    {
+        $content = (string) self::ask(self::sessionWithANotice(), self::page(...), ['Purpose' => 'prefetch'])->getContent();
+
+        self::assertStringContainsString('"flash":{}', $content);
+    }
+
+    /** A page may have a prop of its own with this name, which is not of the session. */
+    #[Test]
+    public function thePropOfThePageItselfIsAlwaysThere(): void
+    {
+        $page = static fn (): InertiaResponse => new InertiaResponse('Orders', ['flash' => ['success' => ['Mine.']]]);
+
+        self::assertSame(['Mine.'], self::noticesOf(self::ask(self::sessionWithANotice(), $page, ['Purpose' => 'prefetch'])));
+    }
+
+    /** The form was refused right after a deploy: the browser loads the page again, and that one says why. */
+    #[Test]
+    public function theErrorsPassThroughANewVersion(): void
+    {
+        $session = StandaloneSession::session();
+        (new FlashedErrors($session))->flash(new FormErrors(['title' => 'Required.']));
+
+        self::assertSame(409, self::ask($session, self::page(...), ['X-Inertia-Version' => 'of-yesterday'])->getStatusCode());
+
+        $errors = static fn (): mixed => json_decode((string) self::ask($session, self::page(...))->getContent(), true)['props']['errors'] ?? null;
+        self::assertSame(['title' => 'Required.'], $errors());
+        self::assertSame([], $errors(), 'and once');
+    }
+
+    /** They are of the form that was just sent: any other answer spends them. */
+    #[Test]
+    public function theErrorsDoNotWaitForAnotherAnswer(): void
+    {
+        $session = StandaloneSession::session();
+        (new FlashedErrors($session))->flash(new FormErrors(['title' => 'Required.']));
+
+        self::ask($session, static fn (): Response => new Response('', 204));
+
+        self::assertFalse($session->has(FlashedErrors::DEFAULT_KEY));
+    }
+
+    /** Only a visit of the client that reads: a document has the page, and what was sent runs. */
+    #[Test]
+    public function onlyAVisitThatReadsIsSentToTheNewVersion(): void
+    {
+        $old = ['X-Inertia-Version' => 'of-yesterday'];
+
+        self::assertSame(200, self::ask(self::sessionWithANotice(), self::page(...), $old, 'POST')->getStatusCode());
+        self::assertSame(200, self::ask(self::sessionWithANotice(), self::page(...), $old, inertia: false)->getStatusCode());
     }
 
     /** What the action says shows in the page that it answers. */
@@ -162,7 +231,7 @@ final class WaitingNoticeTest extends TestCase
     /**
      * @param array<string, string> $headers
      */
-    private static function ask(Session $session, Closure $action, array $headers = []): Response
+    private static function ask(Session $session, Closure $action, array $headers = [], string $method = 'GET', bool $inertia = true): Response
     {
         InertiaManager::flush();
         $harness = KernelHarness::create()->route('orders', '/orders', $action)
@@ -174,8 +243,8 @@ final class WaitingNoticeTest extends TestCase
                 ->addTag('kernel.event_listener', ['event' => 'kernel.request', 'method' => '__invoke', 'priority' => 120]);
         });
 
-        $request = Request::create('http://localhost/orders', cookies: [$session->getName() => 'previous']);
-        $request->headers->add($headers + ['X-Inertia' => 'true']);
+        $request = Request::create('http://localhost/orders', $method, cookies: [$session->getName() => 'previous']);
+        $request->headers->add($headers + ($inertia ? ['X-Inertia' => 'true'] : []));
 
         return $harness->handleRequest($request);
     }

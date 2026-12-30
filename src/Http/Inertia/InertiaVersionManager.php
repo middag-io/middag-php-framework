@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Inertia;
 
 use Middag\Ui\Envelope\Contract\ContractEnvelopeInterface;
+use Symfony\Component\HttpFoundation\Request;
 
 /**
  * Manages the Inertia version, `{contract}.{build}`.
@@ -83,6 +84,20 @@ final class InertiaVersionManager
     public static function getVersion(): string
     {
         return ContractEnvelopeInterface::VERSION . '.' . self::buildVersion();
+    }
+
+    /**
+     * Whether this is a visit of a page from before the current version. Its answer is a
+     * 409 with the address of the page, whatever the action says, and shows nothing.
+     *
+     * @internal
+     */
+    public static function isOutdated(Request $request): bool
+    {
+        return $request->isMethod('GET')
+            && $request->headers->has('X-Inertia')
+            && $request->headers->has('X-Inertia-Version')
+            && $request->headers->get('X-Inertia-Version') !== self::getVersion();
     }
 
     /**

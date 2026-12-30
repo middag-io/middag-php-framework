@@ -20,6 +20,7 @@ use Middag\Framework\Http\Contract\IgnoreFirstLoadInterface;
 use Middag\Framework\Http\Contract\MergeableInterface;
 use Middag\Framework\Http\Serializer\ResponseNormalizer;
 use Middag\Framework\Http\Serializer\SerializerFactory;
+use Middag\Ui\Shared\ValueObject\FlashMessages;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -130,12 +131,7 @@ final class InertiaResponse
         // matches the server's, the protocol mandates a 409 + X-Inertia-Location
         // so the client hard-reloads the page instead of consuming stale props.
         // Before the props: resolving them would spend what waits for a page.
-        if (
-            $this->isInertiaRequest()
-            && $this->request->isMethod('GET')
-            && $this->request->headers->has('X-Inertia-Version')
-            && $this->request->headers->get('X-Inertia-Version') !== $version
-        ) {
+        if (InertiaVersionManager::isOutdated($this->request)) {
             // The URL the browser is on, the same source as the page's
             // `url`: a host that routes a request (an admin page, a plugin
             // entry script) keeps its own URL there, not the route's path.
@@ -275,7 +271,14 @@ final class InertiaResponse
 
         // RAW shared map — this is the single resolution pass. Local
         // props override shared on key collision (shared-then-local precedence).
-        $merged = array_merge(InertiaManager::getShared(), $this->props);
+        $shared = InertiaManager::getShared();
+
+        // Nobody may ever see this answer, so the notices wait for one that is seen.
+        if (isset($shared['flash']) && $this->isOnlyAhead()) {
+            $shared['flash'] = FlashMessages::fromArray([]);
+        }
+
+        $merged = array_merge($shared, $this->props);
 
         // The notices are the last: to read them spends them, and a page that
         // fails in another prop does not show them.
@@ -434,6 +437,17 @@ final class InertiaResponse
     private function isInertiaRequest(): bool
     {
         return (bool) $this->request->headers->get('X-Inertia');
+    }
+
+    /**
+     * Whether the client or the browser asks for the page before the person goes there,
+     * or asks only for its headers.
+     */
+    private function isOnlyAhead(): bool
+    {
+        $purpose = $this->request->headers->get('Purpose') . ';' . $this->request->headers->get('Sec-Purpose');
+
+        return $this->request->isMethod('HEAD') || str_contains(strtolower($purpose), 'prefetch');
     }
 
     /**
