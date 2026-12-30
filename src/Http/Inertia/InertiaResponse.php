@@ -274,7 +274,7 @@ final class InertiaResponse
         $shared = InertiaManager::getShared();
 
         // Nobody may ever see this answer, so the notices wait for one that is seen.
-        if (isset($shared['flash']) && $this->isOnlyAhead()) {
+        if (isset($shared['flash']) && InertiaVersionManager::isOnlyAhead($this->request)) {
             $shared['flash'] = FlashMessages::fromArray([]);
         }
 
@@ -437,17 +437,6 @@ final class InertiaResponse
     private function isInertiaRequest(): bool
     {
         return (bool) $this->request->headers->get('X-Inertia');
-    }
-
-    /**
-     * Whether the client or the browser asks for the page before the person goes there,
-     * or asks only for its headers.
-     */
-    private function isOnlyAhead(): bool
-    {
-        $purpose = $this->request->headers->get('Purpose') . ';' . $this->request->headers->get('Sec-Purpose');
-
-        return $this->request->isMethod('HEAD') || str_contains(strtolower($purpose), 'prefetch');
     }
 
     /**

@@ -43,7 +43,7 @@ browser asks for ahead (`Purpose: prefetch`) has an empty `flash` and leaves the
 
 **The validation errors pass through a new version.** After a deploy, the visit that follows
 a refused form gets the 409 of the new version, and the page that the browser loads again
-has the errors. They were lost.
+has the errors. They were lost. A page asked for ahead, or a `HEAD`, leaves them too.
 
 What to do: nothing in a page of Inertia. Code that reads `InertiaManager::getShared()['flash']`
 gets a closure now, and calling it spends the messages. A page that is not of Inertia and

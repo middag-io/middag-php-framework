@@ -25,6 +25,7 @@ use Middag\Ui\Form\FormErrors;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -167,6 +168,25 @@ final class WaitingNoticeTest extends TestCase
         $errors = static fn (): mixed => json_decode((string) self::ask($session, self::page(...))->getContent(), true)['props']['errors'] ?? null;
         self::assertSame(['title' => 'Required.'], $errors());
         self::assertSame([], $errors(), 'and once');
+    }
+
+    /** The client keeps that page, and may show it after another form. */
+    #[Test]
+    #[TestWith([['Purpose' => 'prefetch']])]
+    #[TestWith([['Purpose' => 'Prefetch']])]
+    #[TestWith([['Sec-Purpose' => 'prefetch;prerender']])]
+    #[TestWith([[], 'HEAD'])]
+    public function theErrorsWaitForAPageThatIsSeen(array $headers, string $method = 'GET'): void
+    {
+        $session = self::sessionWithANotice();
+        (new FlashedErrors($session))->flash(new FormErrors(['title' => 'Required.']));
+        $propsOf = static fn (Response $response): array => json_decode((string) $response->getContent(), true)['props'] ?? [];
+
+        $ahead = $propsOf(self::ask($session, self::page(...), $headers, $method));
+        self::assertSame([[], []], [$ahead['errors'] ?? [], $ahead['flash']['success'] ?? []]);
+
+        $seen = $propsOf(self::ask($session, self::page(...)));
+        self::assertSame([['title' => 'Required.'], ['Paid.']], [$seen['errors'], $seen['flash']['success']]);
     }
 
     /** They are of the form that was just sent: any other answer spends them. */
