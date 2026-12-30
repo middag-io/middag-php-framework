@@ -14,6 +14,7 @@ namespace Middag\Framework\Mail;
 
 use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use Middag\Framework\Mail\Transport\DroppingTransport;
+use Middag\Framework\Mail\Transport\OwnFailureTransport;
 use Middag\Framework\Mail\Transport\RecipientReportingTransport;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
@@ -33,7 +34,8 @@ use Symfony\Component\Messenger\MessageBusInterface;
  * environment; a component passes its own DSN.
  *
  * Over one SMTP server, a refusal of recipients is a {@see RefusedRecipientsException},
- * which names them, and nothing was sent to the others.
+ * which names them, and nothing was sent to the others. The text of an error of
+ * sending is ours, whatever transport the DSN names, and `getDebug()` has the rest.
  *
  * @api
  */
@@ -51,7 +53,7 @@ final class MailerFactory
         return match (true) {
             $transport instanceof NullTransport => new DroppingTransport($dispatcher, $logger ?? new ErrorLogFallbackLogger('mail')),
             $transport instanceof SmtpTransport => new RecipientReportingTransport($transport),
-            default => $transport,
+            default => new OwnFailureTransport($transport),
         };
     }
 
