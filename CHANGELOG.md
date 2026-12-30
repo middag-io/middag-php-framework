@@ -5,7 +5,6 @@
 
 ### Features
 
-* **privacy:** declare the messages that failed as a place of personal data ([7829219](https://github.com/middag-io/middag-php-framework/commit/78292197447494ff4d344a804c20093e952b481a))
 * **privacy:** declare the messages that failed as a place of personal data ([fb87427](https://github.com/middag-io/middag-php-framework/commit/fb87427f11c9c92a9224c1ff66f05bbb524d38ed))
 * **privacy:** erase the copy that a host queue keeps of a message that ran ([dbb54ed](https://github.com/middag-io/middag-php-framework/commit/dbb54ed6ea43fc99eabc76a1ca535df3e90fc132))
 
