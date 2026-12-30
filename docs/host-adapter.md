@@ -139,6 +139,8 @@ A host with its own privacy tool stays in command. The adapter connects the plac
 - A place that fails throws `PlaceFailedException`, with the name of the place and the class of the failure. Tell the host that the request failed, and never that it is done.
 - The host, or the adapter, checks the permission. `PersonalData` checks nothing.
 
+The messages that failed are a place of the adapter, because they are in the tables of the host. Implement `Privacy\Contract\StoredMessagesInterface`, which gives each message with its envelope, its time and how to remove it, and declare it before the container compiles with `StoredMessagesPlace::register($container, new Reference(YourMessages::class))`. Read the table in pages by the id, also the rows that wait for their time, open each one with the serializer of its transport, and take none from a worker. Whose each message is, what leaves in the copy and what is erased are rules of the framework. Run `PersonalDataPlaceConformanceTestCase` over it twice: with messages of the person, and with messages that the person only sent.
+
 ## The router
 
 The framework has no router interface. Each adapter keeps its own `RouterInterface`, `@api` of that adapter. The part every router shares is fixed by `RouterSignatureConformanceTestCase`:

@@ -71,7 +71,7 @@ final readonly class PlaceErasure
      * The same answer, with things that stay with the person in them. The reason
      * is a case of an enum that the module declares, and its value is a code,
      * such as `tax_law`: the text that a person reads is of the application. The
-     * framework declares no reason. With a count of 0, nothing is added.
+     * reasons of the framework are only the ones of its own place, {@see StoredMessageKept}. With a count of 0, nothing is added.
      *
      * @throws InvalidArgumentException when the value of the case is not a code, or the count is negative
      */

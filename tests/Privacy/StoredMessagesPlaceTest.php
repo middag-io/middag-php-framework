@@ -1,0 +1,251 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * middag-io/framework — MIDDAG PHP Framework.
+ *
+ * @author      MIDDAG <opensource@middag.io>
+ * @copyright   2026 MIDDAG (https://middag.io)
+ * @license     Apache-2.0
+ */
+
+namespace Middag\Framework\Tests\Privacy;
+
+use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
+use Middag\Framework\Bus\DependencyInjection\TransportOptions;
+use Middag\Framework\Bus\Transport\DoctrineStoredMessages;
+use Middag\Framework\Privacy\PersonalData;
+use Middag\Framework\Privacy\StoredMessagesPlace;
+use Middag\Framework\Tests\Bus\Support\BusContainer;
+use Middag\Framework\Tests\Privacy\Fixture\GradeMessage;
+use Middag\Framework\Tests\Privacy\Fixture\OwnMessagesPlace;
+use Middag\Framework\Tests\Privacy\Support\MessageStore;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Psr\Log\AbstractLogger;
+use Stringable;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
+
+/**
+ * What the person receives of the messages that a store has, and what an erasure
+ * does with each one.
+ *
+ * @internal
+ */
+#[CoversClass(StoredMessagesPlace::class)]
+#[CoversClass(DoctrineStoredMessages::class)]
+final class StoredMessagesPlaceTest extends TestCase
+{
+    private MessageStore $store;
+
+    protected function setUp(): void
+    {
+        $this->store = new MessageStore();
+    }
+
+    #[Test]
+    public function theMessageOfThePersonLeavesWithItsFieldsAndIsErased(): void
+    {
+        $course = $this->store->put(7, sender: 3);
+
+        [$item] = $this->export(7);
+
+        $this->assertSame(['id', 'message', 'state', 'since', 'fields'], array_keys($item));
+        $this->assertSame(GradeMessage::class, $item['message']);
+        $this->assertSame('failed', $item['state']);
+        $this->assertEqualsWithDelta(time(), strtotime((string) $item['since']), 5);
+        $this->assertSame(['student' => 7, 'course' => $course], $item['fields']);
+        $this->assertSame(1, $this->store->place()->erase(7)->erased);
+        $this->assertSame(0, $this->store->count());
+    }
+
+    #[Test]
+    public function whoOnlySentItSeesNothingOfWhatItCarriesAndItStays(): void
+    {
+        $this->store->put(8, sender: 3, more: ['name' => 'Ana']);
+
+        [$item] = $this->export(3);
+
+        $this->assertSame(['id', 'message', 'state', 'since', 'kept_after_erasure'], array_keys($item));
+        $this->assertSame('only_sent', $item['kept_after_erasure']);
+        $erasure = $this->store->place()->erase(3);
+        $this->assertSame([0, ['only_sent' => 1]], [$erasure->erased, $erasure->kept]);
+        $this->assertSame(1, $this->store->count());
+    }
+
+    #[Test]
+    public function whoActedAsAnotherPersonSentItToo(): void
+    {
+        $this->store->put(8, sender: 4, actor: 'support-1');
+
+        $this->assertCount(1, $this->export(4));
+        $this->assertCount(1, $this->export('support-1'));
+        $this->assertSame([], $this->export(5));
+    }
+
+    #[Test]
+    public function aMessageThatSaysOfNobodyIsOfWhoSentItOnlyAsSent(): void
+    {
+        $this->store->put(null, sender: 3);
+
+        $this->assertArrayNotHasKey('fields', $this->export(3)[0]);
+        $this->assertSame([], $this->export(8));
+    }
+
+    #[Test]
+    public function noSecretLeavesAndTheFieldIsStillThere(): void
+    {
+        $this->store->put('7', more: [
+            'api_token' => 'k-111',
+            'colleague' => 'Bia',
+            'login' => ['password' => 'k-222', 'place' => 'home'],
+            'link' => 'https://site.test/reset?code=k-333',
+            'email' => 'ana@example.test',
+        ]);
+
+        $fields = $this->export(7)[0]['fields'];
+
+        $this->assertSame('[REDACTED]', $fields['api_token']);
+        $this->assertSame('[REDACTED]', $fields['colleague']);
+        $this->assertSame(['password' => '[REDACTED]', 'place' => 'home'], $fields['login']);
+        $this->assertSame('https://site.test/reset?[REDACTED]', $fields['link']);
+        $this->assertSame('[REDACTED]', $fields['email']);
+        $this->assertArrayNotHasKey('absent', $fields);
+    }
+
+    #[Test]
+    public function theTextOfTheFailureIsNotInTheCopy(): void
+    {
+        $this->store->put(7, sender: 7);
+
+        $this->assertStringNotContainsString('Bia', json_encode($this->export(7), JSON_THROW_ON_ERROR));
+    }
+
+    #[Test]
+    public function aMessageThatWillStillRunIsKept(): void
+    {
+        $this->store->put(7, transport: 'async');
+
+        $this->assertSame(['queued', 'queued'], [$this->export(7)[0]['state'], $this->export(7)[0]['kept_after_erasure']]);
+        $this->assertSame(['queued' => 1], $this->store->place()->erase(7)->kept);
+        $this->assertSame(1, $this->store->count());
+    }
+
+    #[Test]
+    public function aMessageThatAWorkerIsRepeatingIsKeptUntilTheWorkerLeavesIt(): void
+    {
+        $this->store->put(7);
+        $delivered = [...$this->store->transport('failed')->get()];
+        $this->assertCount(1, $delivered);
+
+        $this->assertSame(['retrying' => 1], $this->store->place()->erase(7)->kept);
+        $this->assertSame('retrying', $this->export(7)[0]['kept_after_erasure']);
+
+        $this->store->connection->executeStatement('UPDATE ' . MessageStore::TABLE . " SET delivered_at = '2020-01-01 00:00:00'");
+        $this->assertSame(1, $this->store->place()->erase(7)->erased);
+    }
+
+    #[Test]
+    public function aWorkerThatTakesTheMessageBetweenTheReadingAndTheRemovalKeepsIt(): void
+    {
+        $this->store->put(7);
+        [$stored] = [...$this->store->transport('failed')->stored(true)];
+        $this->assertCount(1, [...$this->store->transport('failed')->get()]);
+
+        $this->assertFalse($stored->remove());
+        $this->assertSame(1, $this->store->count());
+    }
+
+    #[Test]
+    public function aMessageThatCannotBeOpenedStopsNothingAndIsCountedInTheLog(): void
+    {
+        $this->store->put(7);
+        $this->store->connection->executeStatement('UPDATE ' . MessageStore::TABLE . " SET body = 'not json, of Ana'");
+        $this->store->put('broken', sender: 7);
+        $course = $this->store->put(7);
+        $logger = new class extends AbstractLogger {
+            /** @var list<string> */
+            public array $lines = [];
+
+            public function log($level, string|Stringable $message, array $context = []): void
+            {
+                $this->lines[] = $level . json_encode($context);
+            }
+        };
+
+        $items = iterator_to_array($this->store->place($logger)->export(7), false);
+
+        $this->assertSame([$course], array_column(array_column($items, 'fields'), 'course'));
+        $this->assertSame(['warning{"count":2}'], $logger->lines);
+        $this->assertSame(1, $this->store->place()->erase(7)->erased);
+        $this->assertSame(2, $this->store->count());
+    }
+
+    #[Test]
+    public function everyPageIsReadAndAMessageThatWaitsForItsTimeToo(): void
+    {
+        for ($i = 0; $i < 205; ++$i) {
+            $this->store->put($i % 5 === 0 ? 8 : 7, null, 'failed', [], null, new DelayStamp(3_600_000));
+        }
+
+        $this->assertCount(164, $this->export(7));
+        $this->assertSame(164, $this->store->place()->erase(7)->erased);
+        $this->assertTrue($this->store->place()->erase(7)->nothingToErase());
+        $this->assertCount(41, $this->export(8));
+    }
+
+    #[Test]
+    public function beforeTheFirstMessageThereIsNoTableAndNothingToSay(): void
+    {
+        $this->assertSame([], $this->export(7));
+        $this->assertTrue($this->store->place()->erase(7)->nothingToErase());
+    }
+
+    #[Test]
+    public function twoTransportsOfOneQueueAreReadOnce(): void
+    {
+        $this->store = new MessageStore(queues: ['async' => 'one', 'failed' => 'one']);
+        $this->store->put(7);
+
+        $this->assertCount(1, $this->export(7));
+        $this->assertSame(1, $this->store->place()->erase(7)->erased);
+    }
+
+    #[Test]
+    public function theContainerDeclaresItOnlyWithADoctrineTransport(): void
+    {
+        $this->assertSame([], $this->declared('in-memory://')->names());
+        $this->assertSame([StoredMessagesPlace::name()], $this->declared('doctrine://default')->names());
+    }
+
+    #[Test]
+    public function aPlaceOfTheApplicationWithTheSameNameIsTheOnlyOne(): void
+    {
+        $data = $this->declared('doctrine://default', static function (ContainerBuilder $container): void {
+            $container->register(OwnMessagesPlace::class, OwnMessagesPlace::class)->setAutoconfigured(true);
+        });
+
+        $this->assertSame([StoredMessagesPlace::name()], $data->names());
+        $this->assertSame(41, $data->erase(7)->places[StoredMessagesPlace::name()]->erased);
+    }
+
+    private function declared(string $dsn, ?callable $customize = null): PersonalData
+    {
+        $options = new MessengerOptions(['async' => new TransportOptions($dsn), 'failed' => new TransportOptions($dsn)], 'failed');
+        $data = BusContainer::build([], $options, $customize === null ? null : $customize(...))->get(PersonalData::class);
+        $this->assertInstanceOf(PersonalData::class, $data);
+
+        return $data;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function export(int|string $person): array
+    {
+        return iterator_to_array($this->store->place()->export($person), false);
+    }
+}

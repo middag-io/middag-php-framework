@@ -15,9 +15,13 @@ namespace Middag\Framework\Bus\DependencyInjection;
 use LogicException;
 use Middag\Framework\Bus\Attribute\Delivery;
 use Middag\Framework\Bus\DeliveryPolicies;
+use Middag\Framework\Bus\Transport\DoctrineStoredMessages;
+use Middag\Framework\Bus\Transport\DoctrineTransportFactory;
 use Middag\Framework\Bus\Worker\ListedWaitsRetryStrategy;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Observability\Contract\ProfileCollectorInterface;
+use Middag\Framework\Privacy\StoredMessagesPlace;
+use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
 use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\Compiler\ServiceLocatorTagPass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -288,11 +292,33 @@ final class MessengerConfigurator
             $container->removeDefinition(MessengerDefinitions::FAILURE_KEEPER);
         }
 
+        self::registerStoredMessages($container, $transports, $senderReferences, array_values(array_unique($failureTransports)));
         $container->setParameter(self::TRANSPORTS_PARAMETER, $metadata);
         $container->setParameter(self::RECORDED_PARAMETER, true);
         $container->setParameter(self::FAILURE_PARAMETER, $options->failureTransport);
         MessengerConsoleCommands::useFailureTransport($container, $options->failureTransport);
         $container->setParameter(self::ROUTING_PARAMETER, $options->routing);
+    }
+
+    /**
+     * The place of personal data of the `doctrine://` transports (FW-027). A DSN
+     * that is a reference is known only when the application runs, so it counts.
+     *
+     * @param array<string, TransportOptions> $transports
+     * @param array<string, Reference>        $references
+     * @param list<string>                    $failures
+     */
+    private static function registerStoredMessages(ContainerBuilder $container, array $transports, array $references, array $failures): void
+    {
+        $doctrine = array_filter($transports, static fn (TransportOptions $transport): bool => str_starts_with($transport->dsn, DoctrineTransportFactory::SCHEME) || str_starts_with($transport->dsn, '%'));
+
+        if ($doctrine === [] || !DoctrineTransportFactory::isAvailable()) {
+            return;
+        }
+
+        $container->register(DoctrineStoredMessages::class, DoctrineStoredMessages::class)
+            ->setArguments([new ServiceLocatorArgument(array_intersect_key($references, $doctrine)), $failures]);
+        StoredMessagesPlace::register($container, new Reference(DoctrineStoredMessages::class));
     }
 
     /**

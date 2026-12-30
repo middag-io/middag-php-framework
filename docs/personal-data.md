@@ -140,13 +140,62 @@ A place that has files gives an `OpenFileInterface` in a field: read it with `pi
 - **A table that no place declares** is not in the answer either. With no place at all, the answer is complete and empty.
 - **Who was erased may come back** from a late notice or a restored copy of the database. The framework keeps no list of who was erased.
 
+## The messages that failed
+
+A message that failed stays in the queue until somebody repeats or removes it, with everything it carries. The framework declares the place of the `doctrine://` transports by itself, with the name `middag.messages`. In Moodle and in WordPress the adapter declares its own.
+
+Say in the message whose data it has:
+
+```php
+use Middag\Framework\Privacy\Contract\PersonalMessageInterface;
+
+final readonly class SendGrade implements PersonalMessageInterface
+{
+    public function __construct(private int $studentId, private string $grade, private string $noteOfTheTeacher) {}
+
+    public function personId(): int
+    {
+        return $this->studentId;
+    }
+
+    public function fieldsLeftOut(): array
+    {
+        return ['note'];
+    }
+
+    public function toPayload(): array
+    {
+        return ['student' => $this->studentId, 'grade' => $this->grade, 'note' => $this->noteOfTheTeacher];
+    }
+
+    public static function fromPayload(array $payload): static
+    {
+        return new self($payload['student'], $payload['grade'], $payload['note']);
+    }
+}
+```
+
+| The message | In the copy | In an erasure |
+|---|---|---|
+| Is of the person, and failed | Its name, the time, and its fields | Erased. It can no longer be repeated |
+| Is of the person, and will still run | The same, with `kept_after_erasure: queued` | Kept (`queued`) |
+| Is of the person, and a worker is repeating it now | The same, with `kept_after_erasure: retrying` | Kept (`retrying`) |
+| Was only sent by the person, also while acting as somebody else or while somebody acted as them | Its name and the time, with `kept_after_erasure: only_sent`, and nothing of what it carries | Kept (`only_sent`) |
+
+- **`queued` and `retrying` end by themselves when the message works.** When it fails, ask for the erasure again. `messenger:failed:retry` does not mark the message that it repeats, so one that is repeated by hand during the erasure may come back if it fails: do not do both at once.
+- **The value of a secret is hidden, and the field is still in the copy** as `[REDACTED]`: a field that the log hides by its name (`SecretRedactorInterface`), one of `fieldsLeftOut()`, and what looks like a secret inside a text, such as what follows the `?` of an address. The log hides an e-mail and a phone too, so they are hidden here.
+- **Declare in `fieldsLeftOut()` what is about another person**, or is sensitive and has a common name. Nobody else can tell.
+- A message with no `PersonalMessageInterface` is reached only by who sent it. **One that cannot be opened is not reached**: nobody can tell whose it is. The log says how many there are.
+- **The messages of Redis, of AMQP and of any other transport are not reached.** Declare a place for them, or give them a period.
+- A place of yours over the same messages takes the name `middag.messages`, and then the one of the framework is not used.
+
 ## The places of the framework
 
-The framework keeps data of a person only through your application, and declares no place. If your application uses one of these, it is the one to declare it or to give it a period:
+Besides the stored messages, the framework keeps data of a person only through your application, and declares no place. If your application uses one of these, it is the one to declare it or to give it a period:
 
 | Where | What it may have |
 |---|---|
-| The table of the queue (`messenger_messages`, or the name in the DSN), with the messages that failed | What your messages carry. A failed message stays until somebody retries or removes it. A message that carries only ids has little to erase |
+| The messages of a transport other than `doctrine://`, with the ones that failed | What your messages carry. A message that carries only ids has little to erase |
 | The sessions (`session.save_path`, or your own handler) | What your application puts in the session. It ends by its own lifetime |
 | The generation of the sessions (`_middag_session_generations`) | A hash of the identifier and a number. Do not erase the row: a session that was ended could be valid again |
 | The cache | What your application stores in it, until its lifetime ends |

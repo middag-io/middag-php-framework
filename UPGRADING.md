@@ -9,6 +9,25 @@ supported releases.
 A release candidate has no support promise. This section says what a project
 that already runs one has to look at.
 
+### To 2.0.0-rc.45
+
+**The framework declares a place of personal data: the messages of the `doctrine://`
+transports, with the name `middag.messages`.** An application with such a transport has
+one more name in the answer of `PersonalData`. A copy lists the messages that the person
+sent, with the name and the time only, and an erasure answers that they are kept
+(`only_sent`). What a message carries leaves, or is erased, only when the message says
+whose it is, by the new `PersonalMessageInterface` ([Data of a person](docs/personal-data.md)).
+
+What to do:
+
+- a message that carries data of a person, and not only ids, implements
+  `PersonalMessageInterface`;
+- **if you already declared a place over that table, change its name to
+  `middag.messages`.** Yours is then the only one: nothing is counted or erased twice.
+  With another name both answer. A row is erased only once, but one that stays is in
+  both answers, and one that yours erases may be in the other as kept;
+- a test that compares all the names, or the whole answer, has one more.
+
 ### To 2.0.0-rc.44
 
 **A text and a list that a DTO reads have a limit too: 10,000 characters and 1,000

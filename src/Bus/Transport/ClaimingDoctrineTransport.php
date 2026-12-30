@@ -12,10 +12,16 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus\Transport;
 
+use DateTimeImmutable;
+use DateTimeZone;
+use Generator;
+use Middag\Framework\Privacy\StoredMessage;
+use Middag\Framework\Privacy\StoredMessageState;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
+use Throwable;
 
 /**
  * The bridge's transport over a {@see ClaimingConnection}: each message it
@@ -25,9 +31,9 @@ use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
  */
 final class ClaimingDoctrineTransport extends DoctrineTransport
 {
-    public function __construct(private readonly ClaimingConnection $connection, SerializerInterface $serializer)
+    public function __construct(private readonly ClaimingConnection $connection, private readonly SerializerInterface $messages)
     {
-        parent::__construct($connection, $serializer);
+        parent::__construct($connection, $messages);
     }
 
     /**
@@ -55,5 +61,44 @@ final class ClaimingDoctrineTransport extends DoctrineTransport
         $claim = $envelope->last(DeliveryClaim::class);
 
         return $claim instanceof DeliveryClaim && !$this->connection->holds($claim) ? $envelope : parent::send($envelope);
+    }
+
+    /**
+     * The table and the queue in it.
+     */
+    public function queue(): string
+    {
+        return $this->connection->queue();
+    }
+
+    /**
+     * Every row of the queue, for who asks whose data it has. It delivers none.
+     *
+     * @return Generator<int, StoredMessage>
+     */
+    public function stored(bool $failed): Generator
+    {
+        foreach ($this->connection->stored() as $row) {
+            yield new StoredMessage(
+                $row['id'],
+                $this->open($row['body'], $row['headers']),
+                new DateTimeImmutable($row['created_at'], new DateTimeZone('UTC')),
+                match (true) {
+                    !$failed => StoredMessageState::Queued,
+                    $row['delivered'] => StoredMessageState::Retrying,
+                    default => StoredMessageState::Failed,
+                },
+                fn (): bool => $this->connection->removeStored($row['id']),
+            );
+        }
+    }
+
+    private function open(string $body, string $headers): ?Envelope
+    {
+        try {
+            return $this->messages->decode(['body' => $body, 'headers' => json_decode($headers, true, 512, JSON_THROW_ON_ERROR)]);
+        } catch (Throwable) {
+            return null;
+        }
     }
 }

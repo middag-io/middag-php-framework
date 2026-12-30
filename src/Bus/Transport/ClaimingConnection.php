@@ -17,9 +17,11 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Connection as DbalConnection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception as DbalException;
+use Doctrine\DBAL\Exception\TableNotFoundException;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Types\Types;
+use Generator;
 use Middag\Framework\Database\Internal\DriverFailure;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection;
 use Symfony\Component\Messenger\Exception\TransportException;
@@ -47,6 +49,9 @@ use Symfony\Component\Messenger\Exception\TransportException;
  */
 final class ClaimingConnection extends Connection
 {
+    /** The rows of one page of {@see self::stored()}. */
+    private const int PAGE = 100;
+
     /** @var array<string, DeliveryClaim> by the id of the row */
     private array $claims = [];
 
@@ -166,6 +171,60 @@ final class ClaimingConnection extends Connection
     public function holds(DeliveryClaim $claim): bool
     {
         return $this->guarded(fn (): bool => $claim->has($this->deliveredAt($claim)));
+    }
+
+    public function queue(): string
+    {
+        return $this->configuration['table_name'] . ':' . $this->configuration['queue_name'];
+    }
+
+    /**
+     * Every row of the queue in the order of the ids, also the ones that wait for
+     * their time, read in pages and left as they are. Nothing while the bridge has
+     * not created the table.
+     *
+     * @return Generator<int, array{id: string, body: string, headers: string, created_at: string, delivered: bool}>
+     */
+    public function stored(): Generator
+    {
+        $sql = sprintf('SELECT id, body, headers, created_at, CASE WHEN delivered_at >= ? THEN 1 ELSE 0 END AS delivered FROM %s WHERE queue_name = ? AND id > ? ORDER BY id ASC LIMIT %d', $this->configuration['table_name'], self::PAGE);
+        $last = 0;
+
+        do {
+            $rows = $this->guarded(function () use ($sql, $last): array {
+                try {
+                    return $this->driverConnection->fetchAllAssociative($sql, [$this->deliveredSince(), $this->configuration['queue_name'], $last], [Types::DATETIME_IMMUTABLE]);
+                } catch (TableNotFoundException) {
+                    return [];
+                }
+            });
+
+            foreach ($rows as $row) {
+                $last = $row['id'];
+
+                yield ['id' => (string) $row['id'], 'body' => (string) $row['body'], 'headers' => (string) $row['headers'], 'created_at' => (string) $row['created_at'], 'delivered' => (int) $row['delivered'] === 1];
+            }
+        } while (count($rows) === self::PAGE);
+    }
+
+    /**
+     * Removes a row that no worker holds. False when one does, or when it is gone.
+     */
+    public function removeStored(string $id): bool
+    {
+        return $this->guarded(fn (): bool => $this->driverConnection->executeStatement(
+            sprintf('DELETE FROM %s WHERE id = ? AND queue_name = ? AND (delivered_at IS NULL OR delivered_at < ?)', $this->configuration['table_name']),
+            [$id, $this->configuration['queue_name'], $this->deliveredSince()],
+            [2 => Types::DATETIME_IMMUTABLE],
+        ) > 0);
+    }
+
+    /**
+     * A row delivered since then is still of its worker.
+     */
+    private function deliveredSince(): DateTimeImmutable
+    {
+        return (new DateTimeImmutable('UTC'))->modify(sprintf('-%d seconds', (int) $this->configuration['redeliver_timeout']));
     }
 
     /**
