@@ -185,6 +185,23 @@ final class StoredMessagesPlaceTest extends TestCase
     }
 
     #[Test]
+    public function aMessageWhoseFieldsCannotBeReadIsSaidAndTheOthersLeave(): void
+    {
+        // A number that JSON has and PHP reads as infinite.
+        $this->store->put(7);
+        $this->store->connection->executeStatement('UPDATE ' . MessageStore::TABLE . ' SET body = ?', ['{"student":7,"course":"one","size":1e999}']);
+        $course = $this->store->put(7);
+
+        $items = $this->export(7);
+
+        $this->assertCount(2, $items);
+        $this->assertTrue($items[0]['fields_not_read']);
+        $this->assertArrayNotHasKey('fields', $items[0]);
+        $this->assertSame($course, $items[1]['fields']['course']);
+        $this->assertSame(2, $this->store->place()->erase(7)->erased);
+    }
+
+    #[Test]
     public function everyPageIsReadAndAMessageThatWaitsForItsTimeToo(): void
     {
         for ($i = 0; $i < 205; ++$i) {

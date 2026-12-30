@@ -185,6 +185,7 @@ final readonly class SendGrade implements PersonalMessageInterface
 - **`queued` and `retrying` end by themselves when the message works.** When it fails, ask for the erasure again. `messenger:failed:retry` does not mark the message that it repeats, so one that is repeated by hand during the erasure may come back if it fails: do not do both at once.
 - **The value of a secret is hidden, and the field is still in the copy** as `[REDACTED]`: a field that the log hides by its name (`SecretRedactorInterface`), one of `fieldsLeftOut()`, and what looks like a secret inside a text, such as what follows the `?` of an address. The log hides an e-mail and a phone too, so they are hidden here.
 - **Declare in `fieldsLeftOut()` what is about another person**, or is sensitive and has a common name. Nobody else can tell.
+- When the fields of one message cannot be read, such as a number that is not finite, only that item goes without them, with `fields_not_read: true`. An erasure still removes it.
 - A message with no `PersonalMessageInterface` is reached only by who sent it. **One that cannot be opened is not reached**: nobody can tell whose it is. The log says how many there are.
 - **The messages of Redis, of AMQP and of any other transport are not reached.** Declare a place for them, or give them a period.
 - A place of yours over the same messages takes the name `middag.messages`, and then the one of the framework is not used.

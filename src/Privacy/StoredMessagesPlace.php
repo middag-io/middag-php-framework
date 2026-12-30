@@ -41,6 +41,8 @@ use Throwable;
  *   somebody else.
  * - An item that an erasure would keep says why in `kept_after_erasure`, with a case
  *   of {@see StoredMessageKept}.
+ * - When the fields of a message cannot be read, only its item goes without them,
+ *   with `fields_not_read`.
  * - The text of the failure is never in the copy, because it may name another
  *   person.
  * - A message that cannot be opened, or that does not say whose it is and was not
@@ -99,7 +101,12 @@ final readonly class StoredMessagesPlace implements PersonalDataPlaceInterface
             ];
 
             if ($mine instanceof PersonalMessageInterface) {
-                $item['fields'] = $this->fields($mine);
+                try {
+                    $item['fields'] = $this->fields($mine);
+                } catch (Throwable) {
+                    // One value that cannot be written never takes the copy of the others.
+                    $item['fields_not_read'] = true;
+                }
             }
 
             $reason = $this->reasonToKeep($stored, $mine);
