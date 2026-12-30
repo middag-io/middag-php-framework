@@ -169,6 +169,17 @@ abstract class AbstractForm implements FormInterface
     }
 
     /**
+     * What {@see self::clearsHiddenFields()} answers, for the renderer: the page tells
+     * the person that saving erases what a hidden field holds.
+     *
+     * @internal
+     */
+    public function erasesHiddenFields(): bool
+    {
+        return $this->clearsHiddenFields();
+    }
+
+    /**
      * {@inheritdoc}
      *
      * Each field maps to one message or a list; a message is a string or a
@@ -202,7 +213,7 @@ abstract class AbstractForm implements FormInterface
 
     /**
      * Whether saving this form also erases what the record holds in the fields
-     * that are hidden. No, unless a form overrides it: somebody who changes an
+     * that are hidden, which the page then says. No, unless a form overrides it: somebody who changes an
      * option by mistake, saves and goes back would lose what was there.
      *
      * With true, {@see self::clearedFields()} names the fields, and the code that

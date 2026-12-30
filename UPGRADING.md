@@ -23,6 +23,15 @@ What to do: nothing in most applications. An action that refuses by itself and s
 the person to another page sets `X-Middag-Accepted: 0` in its answer, and the library leaves
 it as it is.
 
+**The page knows when a form erases its hidden fields.** With `clearsHiddenFields()`, the
+`meta` that the form renderer gives has `clearsHiddenFields: true`, and the page can say so
+before the person saves. `props['meta']` is an object now, also when it is empty; it was an
+empty array, which reached the page as a list.
+
+What to do: a page that gives the props to `BlockBuilder::formPanel()` one by one passes
+`meta` in `$data`, with `errors`. Code that joins `props['meta']` with an array casts it
+first.
+
 ### To 2.0.0-rc.47
 
 **A redirect to another site is a full page visit.** On an Inertia visit, a redirect to
