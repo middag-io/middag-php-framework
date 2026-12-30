@@ -1,5 +1,33 @@
 # Changelog
 
+## [2.0.0-rc.48](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.47...v2.0.0-rc.48) (2026-12-30)
+
+
+### Features
+
+* **form:** break code that treats the meta of a rendered form as an array ([a048ac2](https://github.com/middag-io/middag-php-framework/commit/a048ac2d6475e66aedda375045f8b1f412eaa163))
+* **form:** tell the page when saving erases the hidden fields ([e696f94](https://github.com/middag-io/middag-php-framework/commit/e696f94546b0e3856913affa8a0dc5d5715cbce1))
+* **http:** say in a full page visit that the action accepted what was sent ([8a391ec](https://github.com/middag-io/middag-php-framework/commit/8a391ec4747a23b684554222c451dec4b4ed792f))
+* **http:** say when a full page visit was accepted, and when a form erases hidden fields ([6c9a836](https://github.com/middag-io/middag-php-framework/commit/6c9a8367c2325c6058c55a4a24b0b739e0d71c16))
+* **http:** spend a notice only in the page that shows it ([9ee0e2a](https://github.com/middag-io/middag-php-framework/commit/9ee0e2af7ab84e7673a3b01cad309ecdb4ab1baa))
+* **http:** spend a notice only in the page that shows it ([9c04a22](https://github.com/middag-io/middag-php-framework/commit/9c04a22ffe99714febc34e330d328ee944a4d9a7))
+
+
+### Bug Fixes
+
+* **bus:** count a repeat as a run only of the schedule whose command ran ([ee57cba](https://github.com/middag-io/middag-php-framework/commit/ee57cbac791ba11db300cfedf271bf77dcb017b3))
+* **bus:** take the turn of a recurring command that a person repeats ([7fe1999](https://github.com/middag-io/middag-php-framework/commit/7fe1999567f4f41f7adb89c8521be78a0bf2fccb))
+* **bus:** take the turn of a recurring command that a person repeats ([96b74c5](https://github.com/middag-io/middag-php-framework/commit/96b74c5e091df31e0d6b3fad9869c830392847b8))
+* **http:** keep the field errors in a prefetch and a HEAD ([ba5db3a](https://github.com/middag-io/middag-php-framework/commit/ba5db3a77c842820c447bb4ade4da1f912b35adc))
+* **http:** keep what nobody saw in a prefetch, a HEAD and a new version ([cd1e4e9](https://github.com/middag-io/middag-php-framework/commit/cd1e4e99a0f779913404d1e297c018395009a0e4))
+* **http:** keep what nobody saw in a prefetch, a HEAD and a new version ([aeda400](https://github.com/middag-io/middag-php-framework/commit/aeda400df5ad2478f5b7ca78c276d25702edc133))
+* **http:** note the action before anybody changes it ([f5ed987](https://github.com/middag-io/middag-php-framework/commit/f5ed9870173afbe0c128e83f3ed3f7e8c2fba06e))
+
+
+### Documentation
+
+* **http:** say why validation errors do not wait as the notices do ([4327485](https://github.com/middag-io/middag-php-framework/commit/432748593bf5d40c6d70e05e2a186252b95097e6))
+
 ## [2.0.0-rc.47](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.46...v2.0.0-rc.47) (2026-12-30)
 
 
