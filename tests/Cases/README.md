@@ -74,7 +74,7 @@ your library:
 
 ```json
 {
-  "require-dev": { "middag-io/test-cases": "0.1.0" },
+  "require-dev": { "middag-io/test-cases": "0.2.0" },
   "autoload-dev": {
     "psr-4": { "Middag\\Framework\\Tests\\Cases\\": "vendor/middag-io/framework/tests/Cases/" }
   }
