@@ -1,5 +1,29 @@
 # Changelog
 
+## [2.0.0-rc.44](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.43...v2.0.0-rc.44) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* **filesystem:** each write costs one more read of the file, and one that the store changed throws ContentsChangedException. compareAfterWrite: false turns it off.
+* **http:** a text over 10,000 characters or a list over 1,000 items, in a DTO or in a form request that says no limit, is refused with a 422. Say the limit with Assert\Length(max: ...) or Assert\Count(max: ...).
+
+### Features
+
+* **filesystem:** compare what was written with what was given by default ([c0622b9](https://github.com/middag-io/middag-php-framework/commit/c0622b9c07d35e3258598c0e3df74269634da6bd))
+* **http:** give a limit to each text and list of a mapped input ([03dfcd9](https://github.com/middag-io/middag-php-framework/commit/03dfcd984147c477c76180fdd7fe6bcab113ea98))
+
+
+### Bug Fixes
+
+* **http:** read the limits of an input before its rules ([2d80024](https://github.com/middag-io/middag-php-framework/commit/2d80024a750e06050f1776897f18e8bbac7e8b8f))
+* **logging:** write a value that is not a number with no warning of PHP 8.5 ([f2fd2df](https://github.com/middag-io/middag-php-framework/commit/f2fd2df160a05e8af1efd096defccf2be1b3b479))
+
+
+### Refactoring
+
+* **http:** read what a mapped input holds the same way in every PHP ([b58b1bd](https://github.com/middag-io/middag-php-framework/commit/b58b1bdcfe90838f9503140531c7821f251c51a0))
+
 ## [2.0.0-rc.43](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.42...v2.0.0-rc.43) (2026-12-29)
 
 
