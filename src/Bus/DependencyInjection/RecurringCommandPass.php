@@ -19,8 +19,12 @@ use LogicException;
 use Middag\Framework\Bus\Attribute\RecurringCommand;
 use Middag\Framework\Bus\Console\RunRecurringCommand;
 use Middag\Framework\Bus\Contract\RecurringTurnInterface;
+use Middag\Framework\Bus\Contract\RecurringTurnStoreInterface;
+use Middag\Framework\Bus\DeliveryPolicies;
 use Middag\Framework\Bus\Schedule\DeclarationStamp;
 use Middag\Framework\Bus\Schedule\PlaceHourTrigger;
+use Middag\Framework\Bus\Schedule\QueueAwareTurn;
+use Middag\Framework\Bus\Schedule\QueuedTurns;
 use Middag\Framework\Bus\Schedule\RecurrenceKind;
 use Middag\Framework\Bus\Schedule\RecurringCommandCatalog;
 use Middag\Framework\Bus\Schedule\RecurringCommandDeclaration;
@@ -28,6 +32,7 @@ use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use Stringable;
+use Symfony\Component\Clock\ClockInterface as SymfonyClockInterface;
 use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
@@ -420,6 +425,7 @@ final class RecurringCommandPass implements CompilerPassInterface
             (new Definition(RecurringCommandCatalog::class, [$entries]))->addTag(HostVisibilityPass::HOST_ENTRY_TAG),
         );
         $container->setParameter(self::READY_PARAMETER, true);
+        $this->keepTheTurnOfQueuedRuns($container);
 
         // `middag:recurring:run`, for a console that collects `console.command`;
         // only with a bus to dispatch through, and never over a host's own id.
@@ -432,6 +438,33 @@ final class RecurringCommandPass implements CompilerPassInterface
                     new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 ])
                 ->addTag('console.command', ['command' => RunRecurringCommand::NAME]);
+        }
+    }
+
+    /**
+     * Where the application or its host says where to keep it, a run that goes to
+     * a queue has the turn until it ends.
+     */
+    private function keepTheTurnOfQueuedRuns(ContainerBuilder $container): void
+    {
+        if (!$container->has(RecurringTurnStoreInterface::class) || !$container->has(DeliveryPolicies::class) || $container->has(QueuedTurns::class)) {
+            return;
+        }
+
+        $container->register(QueuedTurns::class, QueuedTurns::class)
+            ->setArguments([
+                new Reference(RecurringTurnStoreInterface::class),
+                new Reference(DeliveryPolicies::class),
+                new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+                new Reference(SymfonyClockInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
+            ])
+            ->addTag('kernel.event_subscriber')
+            ->addTag(HostVisibilityPass::HOST_ENTRY_TAG);
+
+        if ($container->has(RecurringTurnInterface::class)) {
+            $container->register('middag.bus.queue_aware_turn', QueueAwareTurn::class)
+                ->setDecoratedService(RecurringTurnInterface::class)
+                ->setArguments([new Reference('.inner'), new Reference(QueuedTurns::class)]);
         }
     }
 

@@ -316,7 +316,8 @@ final readonly class FormValidator implements FormValidatorInterface
      * Determine whether a field is required given the current form values.
      *
      * A field is required when its `FieldConstraints::$required` is true, or when
-     * any attached KIND_REQUIRED_WHEN condition evaluates to true.
+     * its last KIND_REQUIRED_WHEN condition evaluates to true: the screen receives
+     * one of each kind.
      *
      * @param array<string, mixed> $values
      */
@@ -326,13 +327,15 @@ final readonly class FormValidator implements FormValidatorInterface
             return true;
         }
 
+        $last = null;
+
         foreach ($def->conditions as $cond) {
-            if ($cond->kind === Condition::KIND_REQUIRED_WHEN && $this->evaluator->evaluate($cond, $values)) {
-                return true;
+            if ($cond->kind === Condition::KIND_REQUIRED_WHEN) {
+                $last = $cond;
             }
         }
 
-        return false;
+        return $last instanceof Condition && $this->evaluator->evaluate($last, $values);
     }
 
     /**

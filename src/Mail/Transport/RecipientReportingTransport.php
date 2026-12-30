@@ -30,6 +30,7 @@ use Symfony\Component\Mime\RawMessage;
  * a refusal this one asks the server about each recipient, with no message, and
  * throws a {@see RefusedRecipientsException} with all that it refuses for good. A
  * recipient that it only takes later, such as over a limit, is not one of them.
+ * The text of any other error is ours ({@see SendingFailure}).
  *
  * @internal built by `MailerFactory`
  */
@@ -50,13 +51,15 @@ final readonly class RecipientReportingTransport implements TransportInterface
             [$refused, $unknown] = $this->refused($refusal, $envelope ?? Envelope::create($message));
 
             if ([] === $refused) {
-                throw self::withNoAddress($refusal);
+                throw SendingFailure::of($refusal);
             }
 
             $exception = new RefusedRecipientsException($refused, unknown: $unknown, reason: \sprintf('Nothing was sent to the others. The server answered %d.', $refusal->getCode()), code: $refusal->getCode());
             $exception->appendDebug($refusal->getDebug());
 
             throw $exception;
+        } catch (TransportExceptionInterface $failure) {
+            throw SendingFailure::of($failure);
         }
     }
 
@@ -110,20 +113,6 @@ final readonly class RecipientReportingTransport implements TransportInterface
         }
 
         return [$refused, array_values($unknown)];
-    }
-
-    /**
-     * The same refusal without the text of the server, which repeats the address
-     * and, some of them, the subject. The numbers say why, and `getDebug()` keeps
-     * the whole conversation for who asks.
-     */
-    private static function withNoAddress(UnexpectedResponseException $refusal): UnexpectedResponseException
-    {
-        $detail = 1 === preg_match('/\b[245]\.\d{1,3}\.\d{1,3}\b/', $refusal->getMessage(), $status) ? ' ' . $status[0] : '';
-        $exception = new UnexpectedResponseException(\sprintf('The mail server did not take the message. It answered %d%s.', $refusal->getCode(), $detail), $refusal->getCode());
-        $exception->appendDebug($refusal->getDebug());
-
-        return $exception;
     }
 
     private static function command(Address $recipient): string

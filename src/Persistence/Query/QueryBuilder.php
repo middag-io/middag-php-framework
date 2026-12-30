@@ -994,16 +994,21 @@ final class QueryBuilder implements QueryBuilderInterface
 
     /**
      * Sum of a column over the matched rows (0 when none match).
+     *
+     * A sum with a decimal point, or too large for an `int`, is the text that the
+     * database gave, so the one of a `decimal` column stays exact. SQLite, and an
+     * approximate column, may give a `float`.
      */
-    public function sum(string $column): float|int
+    public function sum(string $column): float|int|string
     {
         return $this->numericAggregate('SUM', $column) ?? 0;
     }
 
     /**
-     * Average of a column over the matched rows (null when none match).
+     * Average of a column over the matched rows (null when none match), as
+     * {@see sum()} gives it, with the decimal places that the database chose.
      */
-    public function avg(string $column): float|int|null
+    public function avg(string $column): float|int|string|null
     {
         return $this->numericAggregate('AVG', $column);
     }
@@ -1746,10 +1751,11 @@ final class QueryBuilder implements QueryBuilderInterface
     }
 
     /**
-     * Like {@see rawAggregate()} but coerces the driver value to int/float
-     * (drivers may return numeric strings); null when no rows matched.
+     * Like {@see rawAggregate()}, with a whole number as `int`: a driver may give
+     * it as text. Any other text stays as it came, since a `float` would lose
+     * digits. Null when no rows matched.
      */
-    private function numericAggregate(string $function, string $column): float|int|null
+    private function numericAggregate(string $function, string $column): float|int|string|null
     {
         $value = $this->rawAggregate($function, $column);
 
@@ -1758,9 +1764,9 @@ final class QueryBuilder implements QueryBuilderInterface
         }
 
         if (is_string($value) && is_numeric($value)) {
-            return str_contains($value, '.') || str_contains(strtolower($value), 'e')
-                ? (float) $value
-                : (int) $value;
+            $whole = filter_var($value, FILTER_VALIDATE_INT);
+
+            return $whole === false ? $value : $whole;
         }
 
         return null;

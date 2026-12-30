@@ -19,6 +19,7 @@ use Middag\Framework\Bus\Context\Impersonation;
 use Middag\Framework\Bus\Context\RequestIdStamp;
 use Middag\Framework\Bus\Context\UserContextStamp;
 use Middag\Framework\Bus\Contract\CommandInterface;
+use Middag\Framework\Bus\Schedule\TurnStamp;
 use Middag\Framework\Exception\MiddagInfrastructureException;
 use Middag\Framework\Observability\RequestId;
 use Symfony\Component\Messenger\Envelope;
@@ -96,6 +97,7 @@ final class CommandSerializer implements SerializerInterface
         UserContextStamp::class => 'user-context',
         FirstDispatchStamp::class => 'first-dispatch',
         RequestIdStamp::class => 'request-id',
+        TurnStamp::class => 'turn',
         HandledStamp::class => 'handled',
     ];
 
@@ -295,6 +297,11 @@ final class CommandSerializer implements SerializerInterface
                     continue;
                 }
 
+                // The same: the turn of the next run ends by its time.
+                if ($stampClass === TurnStamp::class && !TurnStamp::from($stampData['id'] ?? null, $stampData['number'] ?? null) instanceof TurnStamp) {
+                    continue;
+                }
+
                 // @var array<string, mixed> $stampData
                 $stamps[] = $this->arrayToStamp($stampClass, $stampData);
             }
@@ -335,6 +342,7 @@ final class CommandSerializer implements SerializerInterface
             $stamp instanceof UserContextStamp => ['userId' => $stamp->getUserId()] + $this->impersonationToArray($stamp->getImpersonation()),
             $stamp instanceof FirstDispatchStamp => ['at' => $stamp->at()],
             $stamp instanceof RequestIdStamp => ['id' => $stamp->id()],
+            $stamp instanceof TurnStamp => ['id' => $stamp->id, 'number' => $stamp->number],
             // The handler result is for a synchronous caller; a retry only needs
             // the names of the handlers that already ran.
             $stamp instanceof HandledStamp => [
@@ -377,6 +385,7 @@ final class CommandSerializer implements SerializerInterface
             ),
             FirstDispatchStamp::class => new FirstDispatchStamp($this->nonNegativeInt($data['at'] ?? null, 'at')),
             RequestIdStamp::class => new RequestIdStamp($this->nonEmptyString($data['id'] ?? null, 'id')),
+            TurnStamp::class => new TurnStamp($this->nonEmptyString($data['id'] ?? null, 'id'), $this->nonEmptyString($data['number'] ?? null, 'number')),
             HandledStamp::class => new HandledStamp(null, $this->nonEmptyString($data['handlerName'] ?? null, 'handlerName')),
             default => throw new MiddagInfrastructureException(sprintf(
                 'CommandSerializer has no decoding rule for listed stamp %s.',

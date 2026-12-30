@@ -169,6 +169,29 @@ final class QueryBuilderMatrixTest extends TestCase
     }
 
     #[Test]
+    public function theTotalOfADecimalIsExact(): void
+    {
+        if (MatrixConnection::driver() === 'sqlite') {
+            self::markTestSkipped('SQLite has no exact number.');
+        }
+
+        $this->connection->execute('DROP TABLE IF EXISTS middag_matrix_totals');
+        $this->connection->execute('CREATE TABLE middag_matrix_totals (id INTEGER NOT NULL PRIMARY KEY, amount DECIMAL(20, 2) NOT NULL)');
+
+        try {
+            $builder = static fn (): QueryBuilder => QueryBuilder::on(new PdoConnectionAdapter(MatrixConnection::pdo()), 'middag_matrix_totals');
+            $builder()->insert(['id' => 1, 'amount' => '123456789012345678.10']);
+            $builder()->insert(['id' => 2, 'amount' => '0.20']);
+
+            self::assertSame('123456789012345678.30', $builder()->sum('amount'));
+            self::assertStringStartsWith('61728394506172839.15', (string) $builder()->avg('amount'));
+            self::assertSame(3, $builder()->sum('id'));
+        } finally {
+            $this->connection->execute('DROP TABLE IF EXISTS middag_matrix_totals');
+        }
+    }
+
+    #[Test]
     public function reservedWordsAndMixedCaseNamesAreQuotedAndReachable(): void
     {
         $q = static fn (string $name): string => MatrixConnection::driver() === 'mysql' ? '`' . $name . '`' : '"' . $name . '"';

@@ -403,12 +403,12 @@ final class ModelQuery
         return $this->scoped()->count();
     }
 
-    public function sum(string $column): float|int
+    public function sum(string $column): float|int|string
     {
         return $this->scoped()->sum($column);
     }
 
-    public function avg(string $column): float|int|null
+    public function avg(string $column): float|int|string|null
     {
         return $this->scoped()->avg($column);
     }

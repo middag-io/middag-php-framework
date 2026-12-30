@@ -9,6 +9,48 @@ supported releases.
 A release candidate has no support promise. This section says what a project
 that already runs one has to look at.
 
+### To 2.0.0-rc.46
+
+**`sum()` and `avg()` of the query builder may give a text.** A `decimal` total came as a
+`float`, which loses the last digits of a large amount. Now a total with a decimal point,
+or too large for an `int`, is the text that the database gave, such as `'1234.50'`. A
+whole number is still an `int`, and SQLite still gives a `float`. An average always has a
+decimal point in MySQL and in PostgreSQL, so it is a text there, also of a whole column.
+
+What to do: where the code declares `float` or `int` for the answer, or compares it with
+`===`, take the text too. Calculate money with it as text, or cast it to `float` where a
+rounded number is enough.
+
+**Of two `requiredWhen()` in one field, the last one counts on the server too.** The
+screen already received only the last. The server asked for the field when any of them
+held, so it refused a form with nothing marked on the screen. What to do: a field with two
+has only the last one now, so it may be empty where the first one asked for it. Write one
+condition that says both, such as `In` with a list, or a rule in the action.
+
+**A recurring command that goes to a queue has one run at a time.** With
+`#[RecurringCommand(transports: ...)]` the turn ended when the command was sent, so the
+next run started while the one before was in the queue or running. Now the next one is
+skipped, with a warning in the log, until the work ends, fails for the last time, or gives
+no news for the total time of its type, 24 hours at the most.
+
+What to do:
+
+- nothing in an application with no host whose schedule already has `ScheduleOptions`. Its
+  state now keeps this turn too, so read what happens when that cache is emptied
+  ([the guide](docs/worker.md#a-recurring-command-that-goes-to-a-queue));
+- a command that must start again while the one before still runs: do not count on the
+  schedule for that. Let the scheduled command dispatch the work, in one message for each part;
+- see that a worker reads the queue. With none, the schedule waits up to those 24 hours;
+- an adapter of a host: bind a `RecurringTurnStoreInterface` that passes
+  `RecurringTurnStoreConformanceTestCase`, and dispatch `createEnvelope()` in the place of
+  `createCommand()`. Where the host delivers a lost message again or gives it up by itself,
+  say so with `QueuedTurns::goesOn()` and `ended()`. Without the store, nothing changes.
+
+**The text of an error of sending an e-mail is ours, in every
+transport.** The class and the code of the exception do not change, and
+`getDebug()` has what the other side wrote. What to do: nothing, unless the code reads the
+text of the exception; read the class, the code or `getDebug()`.
+
 ### To 2.0.0-rc.45
 
 **The framework declares a place of personal data: the messages of the `doctrine://`

@@ -16,6 +16,7 @@ use Generator;
 use LogicException;
 use Middag\Framework\Bus\Contract\DeliveryTimeInterface;
 use Middag\Framework\Bus\Schedule\DeclarationStamp;
+use Middag\Framework\Bus\Schedule\QueuedTurns;
 use Middag\Framework\Bus\Schedule\ScheduleTurns;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\Envelope;
@@ -30,7 +31,8 @@ use Symfony\Component\Scheduler\Messenger\SchedulerTransport;
 /**
  * Symfony's transport of a schedule, where each schedule has one run at a time
  * (FW-008, Scheduler). The turn is taken before the message leaves, and ends
- * when the worker says that the work ended, well or not.
+ * when the worker says that the work ended, well or not. When the work was sent to
+ * a queue, {@see QueuedTurns} keeps the turn from there.
  *
  * Each reading gives one run. A worker of symfony/messenger 8 reads everything
  * that this transport has before it handles the first, so with more than one the
@@ -58,6 +60,7 @@ final class ScheduleTransport extends SchedulerTransport implements CloseableTra
         private readonly string $name,
         private readonly ?ScheduleTurns $turns,
         private readonly LoggerInterface $logger,
+        private readonly ?QueuedTurns $queued = null,
     ) {
         parent::__construct($generator);
     }
@@ -186,7 +189,7 @@ final class ScheduleTransport extends SchedulerTransport implements CloseableTra
             return false;
         }
 
-        if ($context !== null && $context !== $this->last && $this->turns->covered($schedule, $context->triggeredAt)) {
+        if ($this->queued?->isTaken($schedule) || ($context !== null && $context !== $this->last && $this->turns->covered($schedule, $context->triggeredAt))) {
             $this->turns->forgo($schedule);
             $this->skipped($envelope);
 
@@ -202,6 +205,7 @@ final class ScheduleTransport extends SchedulerTransport implements CloseableTra
     private function end(string $schedule): void
     {
         unset($this->inHand[$schedule]);
+        $this->queued?->abandon($schedule);
         $this->turns?->release($schedule);
     }
 

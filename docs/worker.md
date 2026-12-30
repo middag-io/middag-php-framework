@@ -48,7 +48,7 @@ schedule: new ScheduleOptions(new LockFactory(new PdoStore($dsn)), new PdoAdapte
 - The state is a cache that a deploy does not empty. Without it, what was due while the worker was off is forgotten.
 - A time that comes while the run before did not end is skipped, with a warning in the log. A run has the turn until it ends. Where PHP has `pcntl`, the worker renews it at each 60 seconds, up to the total time of the type; without it, a run of more than 1 hour asks for time with `DeliveryTimeInterface::extend()`.
 - When the process dies in the middle, the turn comes back at once with a store that sees it, such as `FlockStore`, and in 1 hour with the others.
-- A command that is sent to a queue leaves the turn when it is sent.
+- A command that is sent to a queue keeps its turn until the work ends ([A recurring command that goes to a queue](#a-recurring-command-that-goes-to-a-queue)).
 
 To run one now, by hand and in the same turn:
 
@@ -57,6 +57,20 @@ bin/console middag:recurring:run PruneCommand --by=ana
 ```
 
 Over a run that did not end it does nothing and answers 3. The log says who asked: `--by`, or the system account. When a class is declared more than once, the command lists each declaration with its id, and `PruneCommand#1f2e3d4c` names one.
+
+### A recurring command that goes to a queue
+
+With `#[RecurringCommand(..., transports: 'async')]` the schedule only sends the command, and a worker of the queue runs it. The next run does not start while that one waits in the queue, runs, or waits for another attempt. The one that is skipped leaves a warning in the log.
+
+- **The turn ends** when the work ends or fails for the last time. A run that could not be sent gives it back at once.
+- **Work that is lost loses the turn by its time:** the total time of the type (`#[Delivery(deadlineSeconds:)]`), and 24 hours at the most. Each news of the work starts that time again: a worker received it, or it is tried again. So work that is tried for days keeps its turn. From the moment a worker has it, the turn lasts 1 hour at the least. When it ends this way, the log says `ended by its time`: look for the message in the queue.
+- **When the worker dies in the middle,** nobody gives the turn back at once. The next run waits until the queue delivers the message again and the work ends, or until the turn ends by its time: so 1 hour at the least, also for a type with a total time of 1 minute. Meanwhile each run that is skipped leaves its warning, and the end by time leaves `ended by its time`.
+- **Keep a worker on the queue.** A run that waits more than that time with no worker loses its turn too. So with no worker a new run enters the queue each time that the time of the type passes, not one alone, and all of them run when a worker comes back.
+- **The turn is in the state of `ScheduleOptions`, which is a cache.** When that cache is emptied, the turn is lost, and a second run may start over one that did not end. Use for it a pool that nothing else empties, such as a table of its own, and leave it out of the clearing of a deploy. When you have to empty it, stop the workers of the schedule and wait for the queue to be empty before.
+- **What a person repeats takes no turn.** `messenger:failed:retry` runs the message even when another run of the same command is going on. Before you repeat it, see that none is, or make the handler safe for two at a time.
+- `middag:recurring:run` answers 3 while a run is in the queue.
+
+This holds for the runs that a schedule starts. What your own code dispatches, with the same class, has no turn.
 
 ## Delivery is at least once
 

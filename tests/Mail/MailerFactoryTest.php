@@ -61,7 +61,7 @@ final class MailerFactoryTest extends TestCase
             MailerFactory::create('smtp://127.0.0.1:1')->send($this->email());
             self::fail('the SMTP transport of the DSN was used');
         } catch (TransportExceptionInterface $transportException) {
-            self::assertStringContainsString('127.0.0.1:1', $transportException->getMessage());
+            self::assertStringContainsString('127.0.0.1:1', $transportException->getDebug());
         }
     }
 
