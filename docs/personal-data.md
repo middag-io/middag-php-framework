@@ -188,7 +188,7 @@ final readonly class SendGrade implements PersonalMessageInterface
 - **Declare in `fieldsLeftOut()` what is about another person**, or is sensitive and has a common name. Nobody else can tell. The names are the ones of the first level of `toPayload()`, as they are written there.
 - Limits of what is hidden: an e-mail or a phone inside a text, or in a list, leaves as it is, because only the name of the field tells it. The key of a map leaves as it is too. Keep these out of a message, or put the field in `fieldsLeftOut()`.
 - When the fields of one message cannot be read, such as a number that is not finite, only that item goes without them, with `fields_not_read: true`. An erasure still removes it.
-- A message with no `PersonalMessageInterface` is reached only by who sent it. **One that cannot be opened is not reached**: nobody can tell whose it is. The log says how many there are.
+- A message with no `PersonalMessageInterface` is reached only by who sent it. **One that cannot be opened is not reached**: nobody can tell whose it is. The log says how many there are, and in a request that runs in parts it has one line for each part that found some.
 - **A message that fails while the request runs may be there twice**: as `queued`, and then among the failures. It is never left out.
 - **All the messages are read to find the ones of one person**, because only the message says whose it is. With 262,000 rows, one person took 45 seconds, with 14 MiB of memory. Keep the failures short, and run a request over a long queue outside a web request, or in parts (`PersonalData::exportPart()` and `erasePart()`).
 - **The messages of Redis, of AMQP and of any other transport are not reached.** Declare a place for them, or give them a period.

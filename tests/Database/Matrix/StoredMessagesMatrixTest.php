@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Database\Matrix;
 
 use Middag\Framework\Privacy\Conformance\PersonalDataPlaceConformanceTestCase;
 use Middag\Framework\Privacy\Contract\PersonalDataPlaceInterface;
+use Middag\Framework\Privacy\StoredMessage;
 use Middag\Framework\Tests\Privacy\Support\MessageStore;
 use PHPUnit\Framework\Attributes\Test;
 
@@ -58,6 +59,22 @@ final class StoredMessagesMatrixTest extends PersonalDataPlaceConformanceTestCas
         self::assertSame(1, $this->store->count());
     }
 
+    #[Test]
+    public function aMarkWithNoValidRowReadsEverythingAgain(): void
+    {
+        $this->store->put(1007);
+        $this->store->put(1007, transport: 'async');
+        $ids = $this->ids();
+
+        self::assertCount(2, $ids);
+
+        foreach (['failed:abc', 'failed:', 'async:abc', 'async:-1', 'async:99999999999999999999', 'gone:1', 'failed', ''] as $mark) {
+            self::assertSame($ids, $this->ids($mark), $mark);
+        }
+
+        self::assertSame([$ids[1]], $this->ids($ids[0]));
+    }
+
     protected function createPlace(): PersonalDataPlaceInterface
     {
         return $this->store->place();
@@ -81,5 +98,13 @@ final class StoredMessagesMatrixTest extends PersonalDataPlaceConformanceTestCas
     protected function store(int|string $person): string
     {
         return $this->store->put($person, sender: 3);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function ids(?string $after = null): array
+    {
+        return array_map(static fn (StoredMessage $message): string => $message->id, iterator_to_array($this->store->messages()->messages($after), false));
     }
 }

@@ -35,7 +35,9 @@ final readonly class DoctrineStoredMessages implements StoredMessagesInterface
     ) {}
 
     /**
-     * The id of a message is the name of its transport and the id of its row.
+     * The id of a message is the name of its transport and the id of its row. With
+     * one that is not of this form the reading starts again: a database may
+     * compare a text with a number, and say that there is nothing after it.
      *
      * @return Generator<int, StoredMessage>
      */
@@ -44,9 +46,13 @@ final readonly class DoctrineStoredMessages implements StoredMessagesInterface
         $transports = $this->queues();
         $colon = (int) strrpos((string) $after, ':');
         $name = substr((string) $after, 0, $colon);
-        $row = isset($transports[$name]) ? substr((string) $after, $colon + 1) : null;
+        $row = substr((string) $after, $colon + 1);
+        $row = isset($transports[$name]) && preg_match('/^\d{1,18}$/D', $row) === 1 ? $row : null;
 
         foreach ($transports as $transport => [$queue, $failed]) {
+            // PHP makes a number of a key such as '1'.
+            $transport = (string) $transport;
+
             if ($row !== null && $transport !== $name) {
                 continue;
             }
@@ -60,18 +66,19 @@ final readonly class DoctrineStoredMessages implements StoredMessagesInterface
      * Each queue once, and the ones that keep what failed last. Two names may share
      * a queue, and then it keeps what failed.
      *
-     * @return array<string, array{ClaimingDoctrineTransport, bool}>
+     * @return array<array-key, array{ClaimingDoctrineTransport, bool}>
      */
     private function queues(): array
     {
         $queues = [];
 
         foreach (array_keys($this->transports->getProvidedServices()) as $name) {
+            $name = (string) $name;
             $transport = $this->transports->get($name);
 
             if ($transport instanceof ClaimingDoctrineTransport) {
                 $failed = \in_array($name, $this->failures, true);
-                $queues[$transport->queue()] = $failed || !isset($queues[$transport->queue()]) ? [(string) $name, $transport, $failed] : $queues[$transport->queue()];
+                $queues[$transport->queue()] = $failed || !isset($queues[$transport->queue()]) ? [$name, $transport, $failed] : $queues[$transport->queue()];
             }
         }
 

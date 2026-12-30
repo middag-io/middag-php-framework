@@ -26,6 +26,7 @@ use Middag\Framework\Tests\Privacy\Fixture\GradeMessage;
 use Middag\Framework\Tests\Privacy\Fixture\OwnMessagesPlace;
 use Middag\Framework\Tests\Privacy\Support\MessageStore;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
@@ -288,6 +289,52 @@ final class StoredMessagesPlaceTest extends TestCase
         $this->store->connection->executeStatement('DELETE FROM ' . MessageStore::TABLE);
 
         $this->assertNull($stored->remove());
+    }
+
+    /**
+     * @param array<string, int> $kept
+     */
+    #[Test]
+    #[DataProvider('removals')]
+    public function theErasureCountsWhatTheRemovalAnswered(?bool $answer, int $erased, array $kept): void
+    {
+        $store = new readonly class($answer) implements StoredMessagesInterface {
+            public function __construct(private ?bool $answer) {}
+
+            public function messages(?string $after = null): iterable
+            {
+                yield new StoredMessage('1', new Envelope(new GradeMessage(7, 'course')), new DateTimeImmutable('@1'), StoredMessageState::Failed, fn (): ?bool => $this->answer);
+            }
+        };
+        $place = new StoredMessagesPlace($store);
+
+        foreach ([$place->erase(7), $place->erasePart(7)->erasure] as $erasure) {
+            $this->assertSame([$erased, $kept], [$erasure->erased, $erasure->kept]);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{null|bool, int, array<string, int>}>
+     */
+    public static function removals(): iterable
+    {
+        yield 'it is gone by this call' => [true, 1, []];
+
+        yield 'a worker has it' => [false, 0, ['retrying' => 1]];
+
+        yield 'it was no longer there' => [null, 0, []];
+    }
+
+    #[Test]
+    public function aTransportMayHaveANumberAsItsName(): void
+    {
+        $this->store = new MessageStore(queues: ['1' => 'default', 'failed' => 'failed']);
+        $this->store->put(7, transport: '1');
+        $this->store->put(7);
+        $ids = array_column($this->export(7), 'id');
+
+        $this->assertSame(['1:1', 'failed:2'], $ids);
+        $this->assertCount(1, [...$this->store->messages()->messages('1:1')]);
     }
 
     #[Test]
