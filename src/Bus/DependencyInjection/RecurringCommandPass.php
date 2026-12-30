@@ -17,6 +17,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use LogicException;
 use Middag\Framework\Bus\Attribute\RecurringCommand;
+use Middag\Framework\Bus\Console\RetryFailedMessagesCommand;
 use Middag\Framework\Bus\Console\RunRecurringCommand;
 use Middag\Framework\Bus\Contract\RecurringTurnInterface;
 use Middag\Framework\Bus\Contract\RecurringTurnStoreInterface;
@@ -426,6 +427,7 @@ final class RecurringCommandPass implements CompilerPassInterface
         );
         $container->setParameter(self::READY_PARAMETER, true);
         $this->keepTheTurnOfQueuedRuns($container);
+        $this->giveTheTurnToWhatIsRepeated($container);
 
         // `middag:recurring:run`, for a console that collects `console.command`;
         // only with a bus to dispatch through, and never over a host's own id.
@@ -438,6 +440,22 @@ final class RecurringCommandPass implements CompilerPassInterface
                     new Reference(LoggerInterface::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
                 ])
                 ->addTag('console.command', ['command' => RunRecurringCommand::NAME]);
+        }
+    }
+
+    /**
+     * A person who repeats a failure of a recurring command takes its turn too.
+     */
+    private function giveTheTurnToWhatIsRepeated(ContainerBuilder $container): void
+    {
+        $id = MessengerConsoleCommands::FAILED_RETRY;
+
+        if ($container->has(RecurringTurnInterface::class) && $container->hasDefinition($id) && $container->getDefinition($id)->getClass() === RetryFailedMessagesCommand::class) {
+            $container->getDefinition($id)->addMethodCall('takeTurns', [
+                new Reference(RecurringCommandCatalog::class),
+                new Reference(RecurringTurnInterface::class),
+                new Reference(MessengerDefinitions::EVENT_DISPATCHER),
+            ]);
         }
     }
 

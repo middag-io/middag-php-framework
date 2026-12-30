@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Bus\DependencyInjection;
 
 use Middag\Framework\Bus\Console\ConsumeMessagesCommand;
+use Middag\Framework\Bus\Console\RetryFailedMessagesCommand;
 use Middag\Framework\Bus\DeliveryPolicies;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
@@ -21,7 +22,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\Messenger\Command\FailedMessagesRemoveCommand;
-use Symfony\Component\Messenger\Command\FailedMessagesRetryCommand;
 use Symfony\Component\Messenger\Command\FailedMessagesShowCommand;
 use Symfony\Component\Scheduler\Command\DebugCommand;
 
@@ -79,7 +79,7 @@ final class MessengerConsoleCommands
             $consume->addMethodCall('keepWithin', [new Reference(DeliveryPolicies::class, ContainerBuilder::IGNORE_ON_INVALID_REFERENCE)]);
         }
 
-        self::define($container, self::FAILED_RETRY, FailedMessagesRetryCommand::class, [
+        self::define($container, self::FAILED_RETRY, RetryFailedMessagesCommand::class, [
             null,
             null,
             new Reference('messenger.routable_message_bus'),

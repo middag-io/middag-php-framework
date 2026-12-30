@@ -14,6 +14,7 @@ namespace Middag\Framework\Tests\Runtime;
 
 use InvalidArgumentException;
 use Middag\Framework\Bus\Console\ConsumeMessagesCommand;
+use Middag\Framework\Bus\Console\RetryFailedMessagesCommand;
 use Middag\Framework\Bus\DependencyInjection\RecurringCommandPass;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
@@ -33,7 +34,6 @@ use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Messenger\Command\FailedMessagesRemoveCommand;
-use Symfony\Component\Messenger\Command\FailedMessagesRetryCommand;
 use Symfony\Component\Messenger\Command\FailedMessagesShowCommand;
 use Symfony\Component\Messenger\Command\SetupTransportsCommand;
 use Symfony\Component\Messenger\Command\StatsCommand;
@@ -81,7 +81,7 @@ final class StandaloneConsoleTest extends TestCase
         foreach ([
             'messenger:consume' => ConsumeMessagesCommand::class,
             'messenger:failed:show' => FailedMessagesShowCommand::class,
-            'messenger:failed:retry' => FailedMessagesRetryCommand::class,
+            'messenger:failed:retry' => RetryFailedMessagesCommand::class,
             'messenger:failed:remove' => FailedMessagesRemoveCommand::class,
             'messenger:setup-transports' => SetupTransportsCommand::class,
             'messenger:stats' => StatsCommand::class,
