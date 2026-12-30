@@ -97,7 +97,7 @@ final class HostSessionClosedListenersTest extends TestCase
 
         (new FlashShareListener(hostSession: $storage))($this->event($this->requestWithPreviousSession($session)));
 
-        self::assertSame('{"success":["saved"]}', json_encode(InertiaManager::getShared()['flash'], \JSON_THROW_ON_ERROR));
+        self::assertSame('{"success":["saved"]}', json_encode(InertiaManager::getShared()['flash'](), \JSON_THROW_ON_ERROR));
     }
 
     private function requestWithPreviousSession(Session $session): Request

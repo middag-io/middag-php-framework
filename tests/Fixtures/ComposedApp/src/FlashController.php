@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Fixtures\ComposedApp\src;
 
+use Closure;
 use Middag\Framework\Http\Attribute\Auth;
 use Middag\Framework\Http\Inertia\InertiaManager;
 use Middag\Framework\Http\Session\FlashedErrors;
@@ -48,6 +49,6 @@ final class FlashController
     {
         $shared = InertiaManager::getShared();
 
-        return new JsonResponse(['flash' => $shared['flash'] ?? null, 'errors' => $shared['errors'] ?? null]);
+        return new JsonResponse(['flash' => $shared['flash'] instanceof Closure ? $shared['flash']() : $shared['flash'], 'errors' => $shared['errors'] ?? null]);
     }
 }

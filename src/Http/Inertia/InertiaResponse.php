@@ -115,11 +115,38 @@ final class InertiaResponse
      */
     public function toResponse(): Response
     {
+        $version = InertiaVersionManager::getVersion();
+
+        // Every Inertia response carries the version ({contract}.{build}) in a
+        // header (not only the page-object body) and `Vary: X-Inertia`, so a
+        // shared cache/CDN never serves a JSON page object to a document
+        // navigation (or vice versa) for the same URL.
+        $inertiaHeaders = [
+            'Vary' => 'X-Inertia',
+            'X-Inertia-Version' => $version,
+        ];
+
+        // Asset-version skew: on a GET visit whose client version no longer
+        // matches the server's, the protocol mandates a 409 + X-Inertia-Location
+        // so the client hard-reloads the page instead of consuming stale props.
+        // Before the props: resolving them would spend what waits for a page.
+        if (
+            $this->isInertiaRequest()
+            && $this->request->isMethod('GET')
+            && $this->request->headers->has('X-Inertia-Version')
+            && $this->request->headers->get('X-Inertia-Version') !== $version
+        ) {
+            // The URL the browser is on, the same source as the page's
+            // `url`: a host that routes a request (an admin page, a plugin
+            // entry script) keeps its own URL there, not the route's path.
+            return new Response('', 409, ['X-Inertia-Location' => $this->request->getSchemeAndHttpHost() . $this->request->getRequestUri()] + $inertiaHeaders);
+        }
+
         $page = [
             'component' => $this->component,
             'props' => $this->resolveProps(),
             'url' => $this->request->getRequestUri(),
-            'version' => InertiaVersionManager::getVersion(),
+            'version' => $version,
         ];
 
         // Append deferred/rescued metadata only when present, so the base
@@ -148,30 +175,7 @@ final class InertiaResponse
             $page['matchPropsOn'] = $this->matchPropsOn;
         }
 
-        // Every Inertia response carries the version ({contract}.{build}) in a
-        // header (not only the page-object body) and `Vary: X-Inertia`, so a
-        // shared cache/CDN never serves a JSON page object to a document
-        // navigation (or vice versa) for the same URL.
-        $inertiaHeaders = [
-            'Vary' => 'X-Inertia',
-            'X-Inertia-Version' => $page['version'],
-        ];
-
         if ($this->isInertiaRequest()) {
-            // Asset-version skew: on a GET visit whose client version no longer
-            // matches the server's, the protocol mandates a 409 + X-Inertia-Location
-            // so the client hard-reloads the page instead of consuming stale props.
-            if (
-                $this->request->isMethod('GET')
-                && $this->request->headers->has('X-Inertia-Version')
-                && $this->request->headers->get('X-Inertia-Version') !== $page['version']
-            ) {
-                // The URL the browser is on, the same source as the page's
-                // `url`: a host that routes a request (an admin page, a plugin
-                // entry script) keeps its own URL there, not the route's path.
-                return new Response('', 409, ['X-Inertia-Location' => $this->request->getSchemeAndHttpHost() . $this->request->getRequestUri()] + $inertiaHeaders);
-            }
-
             if ($this->isPartial()) {
                 // Wire-level safety net: resolveProps() already skipped the
                 // compute of filtered keys; this guarantees nothing
@@ -272,6 +276,12 @@ final class InertiaResponse
         // RAW shared map — this is the single resolution pass. Local
         // props override shared on key collision (shared-then-local precedence).
         $merged = array_merge(InertiaManager::getShared(), $this->props);
+
+        // The notices are the last: to read them spends them, and a page that
+        // fails in another prop does not show them.
+        if (array_key_exists('flash', $merged)) {
+            $merged = array_diff_key($merged, ['flash' => null]) + ['flash' => $merged['flash']];
+        }
 
         $isPartial = $this->isPartial();
         $only = $isPartial ? $this->partialOnly() : [];

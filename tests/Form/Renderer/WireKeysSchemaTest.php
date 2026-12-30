@@ -155,7 +155,7 @@ final class WireKeysSchemaTest extends TestCase
         (new FlashShareListener())(new RequestEvent($this->createStub(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST));
 
         $wire = json_decode(
-            json_encode(InertiaManager::getShared()['flash'], JSON_THROW_ON_ERROR),
+            json_encode(InertiaManager::getShared()['flash'](), JSON_THROW_ON_ERROR),
             true,
             flags: JSON_THROW_ON_ERROR,
         );
