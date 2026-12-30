@@ -38,7 +38,12 @@ error. Cast it first: `(array) $form['meta'] + [...]`.
 **A notice waits for the page that shows it.** The messages of `flash()` were read when a
 request began, so an answer that shows no page lost them: a partial reload of another prop,
 a new version, an error, a file. They are read now only by the page that has the `flash`
-prop in its answer, and until then they wait in the session.
+prop in its answer, and until then they wait in the session. A page that the client or the
+browser asks for ahead (`Purpose: prefetch`) has an empty `flash` and leaves them too.
+
+**The validation errors pass through a new version.** After a deploy, the visit that follows
+a refused form gets the 409 of the new version, and the page that the browser loads again
+has the errors. They were lost.
 
 What to do: nothing in a page of Inertia. Code that reads `InertiaManager::getShared()['flash']`
 gets a closure now, and calling it spends the messages. A page that is not of Inertia and
