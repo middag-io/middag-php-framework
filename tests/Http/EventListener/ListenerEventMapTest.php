@@ -94,13 +94,15 @@ final class ListenerEventMapTest extends TestCase
 
         yield 'inertia upgrade' => [InertiaResponseListener::class, KernelEvents::RESPONSE, 'upgradeRedirect', 20];
 
-        yield 'inertia action' => [InertiaResponseListener::class, KernelEvents::CONTROLLER, 'keepAction', 126];
+        yield 'inertia action' => [InertiaResponseListener::class, KernelEvents::CONTROLLER, 'keepAction', 20_000];
 
         yield 'inertia action runs' => [InertiaResponseListener::class, KernelEvents::CONTROLLER_ARGUMENTS, 'actionRuns', -20_000];
 
         yield 'inertia action failed' => [InertiaResponseListener::class, KernelEvents::EXCEPTION, 'actionFailed', 20_000];
 
         yield 'inertia answer' => [InertiaResponseListener::class, KernelEvents::RESPONSE, 'keepAnswer', 20_000];
+
+        yield 'inertia accepted' => [InertiaResponseListener::class, KernelEvents::RESPONSE, 'keepAccepted', -20_000];
 
         yield 'inertia vary' => [InertiaResponseListener::class, KernelEvents::RESPONSE, 'addVary', -20];
 

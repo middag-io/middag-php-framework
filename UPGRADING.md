@@ -19,9 +19,11 @@ answer of the access check, of a route middleware or of an exception does not ca
 does one that keeps validation errors for the next page. Without the header the client asks,
 as before.
 
-What to do: nothing in most applications. An action that refuses by itself and still sends
-the person to another page sets `X-Middag-Accepted: 0` in its answer, and the library leaves
-it as it is.
+What to do: nothing in most applications. The library sees only the validation errors that
+`redirectBack()` and the validation keep. An action that saved nothing and still sends the
+person to another page sets `X-Middag-Accepted: 0` in its answer, and the library leaves it
+as it is. That is an action that refuses with only an error message (`flash()`), that keeps
+its field errors in a session key of its own, or that closes the session before it answers.
 
 **The page knows when a form erases its hidden fields.** With `clearsHiddenFields()`, the
 `meta` that the form renderer gives has `clearsHiddenFields: true`, and the page can say so

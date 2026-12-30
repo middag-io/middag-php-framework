@@ -36,6 +36,7 @@ use Symfony\Component\HttpKernel\Event\ControllerArgumentsEvent;
 use Symfony\Component\HttpKernel\Event\ControllerEvent;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
+use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\KernelEvents;
 
@@ -136,15 +137,31 @@ final class AcceptedVisitTest extends TestCase
     }
 
     #[Test]
-    #[TestWith([KernelEvents::CONTROLLER])]
-    #[TestWith([KernelEvents::CONTROLLER_ARGUMENTS])]
-    public function anActionThatSomebodyChangedSaysNothing(string $event): void
+    #[TestWith([KernelEvents::CONTROLLER, 10])]
+    #[TestWith([KernelEvents::CONTROLLER, 127])]
+    #[TestWith([KernelEvents::CONTROLLER, 1024])]
+    #[TestWith([KernelEvents::CONTROLLER_ARGUMENTS, 10])]
+    public function anActionThatSomebodyChangedSaysNothing(string $event, int $priority): void
     {
         $change = static function (ControllerArgumentsEvent|ControllerEvent $event): void {
             $event->setController(self::pay(...));
         };
 
-        self::assertNothingIsSaid($this->visit(self::pay(...), listeners: [[$event, $change, 10]]));
+        self::assertNothingIsSaid($this->visit(self::pay(...), listeners: [[$event, $change, $priority]]));
+    }
+
+    #[Test]
+    #[TestWith([30])]
+    #[TestWith([10])]
+    #[TestWith([-1000])]
+    public function anAddressThatSomebodyChangedSaysNothing(int $priority): void
+    {
+        $change = static function (ResponseEvent $event): void {
+            $headers = $event->getResponse()->headers;
+            $headers->set($headers->has('Location') ? 'Location' : 'X-Inertia-Location', 'https://login.example/');
+        };
+
+        self::assertNothingIsSaid($this->visit(self::pay(...), listeners: [[KernelEvents::RESPONSE, $change, $priority]]));
     }
 
     /** A limit of tries answers before the action, and so does whatever else stops the request there. */

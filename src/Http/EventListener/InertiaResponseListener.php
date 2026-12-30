@@ -63,15 +63,12 @@ final class InertiaResponseListener
     /** `1` in a full page visit that the action answered after it took what was sent. */
     public const string ACCEPTED = 'X-Middag-Accepted';
 
-    /** The access gate is the first one, and nobody runs after it refuses. Then comes the route middleware, at 64. */
-    private const int AFTER_THE_GATE = 126;
-
     /** Before and after every other listener, the ones of Symfony 8 at 10000 and -10100 included. */
     private const int FIRST = 20_000;
 
     private const int LAST = -20_000;
 
-    /** @var WeakMap<Request, callable> the action that the route of a visit that writes has, when the access gate lets it through */
+    /** @var WeakMap<Request, callable> the action that the route of a visit that writes has, before anybody changes it, the access gate included */
     private WeakMap $actions;
 
     /** @var WeakMap<Request, true> the ones whose action is what runs next */
@@ -80,14 +77,18 @@ final class InertiaResponseListener
     /** @var WeakMap<Request, array{Response, ?string}> what the action answered, and where it goes */
     private WeakMap $answers;
 
+    /** @var WeakMap<Request, ?string> where the answers that say {@see self::ACCEPTED} by this listener go */
+    private WeakMap $accepted;
+
     public function __construct(private readonly string $errorsKey = FlashedErrors::DEFAULT_KEY)
     {
         $this->actions = new WeakMap();
         $this->running = new WeakMap();
         $this->answers = new WeakMap();
+        $this->accepted = new WeakMap();
     }
 
-    #[AsEventListener(event: KernelEvents::CONTROLLER, method: 'keepAction', priority: self::AFTER_THE_GATE)]
+    #[AsEventListener(event: KernelEvents::CONTROLLER, method: 'keepAction', priority: self::FIRST)]
     public function keepAction(ControllerEvent $event): void
     {
         $request = $event->getRequest();
@@ -155,6 +156,7 @@ final class InertiaResponseListener
         if ($response->headers->has('X-Inertia-Location')) {
             if ($accepted && !$response->headers->has(self::ACCEPTED)) {
                 $response->headers->set(self::ACCEPTED, '1');
+                $this->accepted[$request] = self::addressOf($response);
             }
 
             return;
@@ -178,6 +180,19 @@ final class InertiaResponseListener
     public function addVary(ResponseEvent $event): void
     {
         $this->varyOnInertia($event->getResponse());
+    }
+
+    /** Somebody sent the person to another place after all: that is not what the action answered. */
+    #[AsEventListener(event: KernelEvents::RESPONSE, method: 'keepAccepted', priority: self::LAST)]
+    public function keepAccepted(ResponseEvent $event): void
+    {
+        $request = $event->getRequest();
+
+        if (isset($this->accepted[$request]) && $this->accepted[$request] !== self::addressOf($event->getResponse())) {
+            $event->getResponse()->headers->remove(self::ACCEPTED);
+        }
+
+        unset($this->accepted[$request]);
     }
 
     /**

@@ -76,9 +76,9 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 | `kernel.request` | 100 | `LocaleListener::setDefaultLocale` | Symfony's, default locale on the request and the router context |
 | `kernel.request` | 32 | `RouterListener` | match, `_route`, `_controller`, 404, 405 with `Allow` |
 | `kernel.request` | 16 | `LocaleListener::onKernelRequest` | Symfony's, after the router so `_locale` is known |
+| `kernel.controller` | 20000 | `Middag\Framework\Http\EventListener\InertiaResponseListener::keepAction` | notes the action that the route has, on an Inertia visit that writes, before the gate or anybody else changes it |
 | `kernel.controller` | 128 | `RouteAccessListener` (FW-020) | the gate: login, capability, CSRF |
 | `kernel.controller` | 127 | `ActingUser` (FW-015, amendment of 2026-12-28) | tells the log who acts, when the framework owns the session |
-| `kernel.controller` | 126 | `Middag\Framework\Http\EventListener\InertiaResponseListener::keepAction` | notes the action of an Inertia visit that writes, which the gate accepted, before a middleware changes it |
 | `kernel.controller` | 118 | `CsrfTokenShareListener` (FW-021, FW-025) | shares the token after the gate accepted |
 | `kernel.controller` | 64 | `Middag\Framework\Http\EventListener\RouteMiddlewareListener::before` | route middleware, first phase |
 | `kernel.controller` | 40 | `Middag\Framework\Http\EventListener\ControllerLifecycleListener` | `setRequest()` for a request handler that did not get it at 96; the generic controller base answers with its `initializeRequest()` hook (FW-022) |
@@ -103,6 +103,7 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 | `kernel.response` | -200 | `Middag\Framework\Http\EventListener\SecurityHeadersListener` (FW-025) | fixed headers on every response |
 | `kernel.response` | -1000 | session Cache-Control listener (FW-021) | private on a response that used the session |
 | `kernel.response` | -1001 | `SaveSessionListener` (FW-021) | saves the session, standalone composition only |
+| `kernel.response` | -20000 | `Middag\Framework\Http\EventListener\InertiaResponseListener::keepAccepted` | takes `X-Middag-Accepted` away when the address is no longer the one that the action answered |
 | `kernel.exception` | 20000 | `Middag\Framework\Http\EventListener\InertiaResponseListener::actionFailed` | the answer is not of the action |
 | `kernel.exception` | 66 | `UnmatchedAddressListener` | take the address out of the 404 and the 405 of the router, before the log |
 | `kernel.exception` | 64 | `WrappedExceptionUnwrapListener` (FW-010) | unwrap Messenger wrappers |
