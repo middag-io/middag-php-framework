@@ -27,4 +27,7 @@ enum StoredMessageState: string
 
     /** It is in the queue, and will still run. */
     case Queued = 'queued';
+
+    /** It ran, and the store still has its copy, as the history of a host queue. */
+    case Done = 'done';
 }

@@ -54,7 +54,7 @@ Amendment of 2026-12-30. Before it, the framework declared no place. A message t
 `Privacy\StoredMessagesPlace` (`middag.messages`) reads the messages of a store. The rules are here once, and each store only gives its messages, in pages (`Privacy\Contract\StoredMessagesInterface`): the framework has the one of the `doctrine://` transports, and an adapter has the one of its host.
 
 - **The message says whose it is**, by the optional `Privacy\Contract\PersonalMessageInterface`: `personId()` and `fieldsLeftOut()`. The `UserContextStamp` says who sent it, and that is another thing.
-- **A message of the person** leaves with its fields. When it failed, an erasure removes it.
+- **A message of the person** leaves with its fields. When it failed, or ran and the queue of a host still has its copy (`done`), an erasure removes it.
 - **A message that the person only sent**, or that somebody sent while acting as them or they sent while acting as another, leaves with its name and its time, and nothing of what it carries. An erasure keeps it (`only_sent`), because it is the work, and may be the data, of somebody else.
 - **A message that will still run (`queued`) or is being repeated now (`retrying`)** is kept: removed in the middle, it could come back when it fails again. When it works it is gone by itself, and when it fails a new request erases it.
 - **No secret leaves.** The redactor of the log reads the fields. The field stays in the copy, with its value hidden. That redactor hides an e-mail and a phone too, since the message may name another person.

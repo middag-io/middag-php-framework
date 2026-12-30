@@ -28,13 +28,13 @@ use Symfony\Component\DependencyInjection\Reference;
 use Throwable;
 
 /**
- * The place of the messages that a store has: the ones that failed, and the ones
- * still in the queue where the store can read it (FW-027).
+ * The place of the messages that a store has: the ones that failed, the ones still
+ * in the queue, and the ones that ran and whose copy a host keeps (FW-027).
  *
  * - A message of the person ({@see PersonalMessageInterface}) leaves in the copy
  *   with its fields. The value of a field with the name of a secret, of one that
  *   the message leaves out, and what looks like a secret inside a text are hidden,
- *   and the field is still there. An erasure removes it when it failed. One that
+ *   and the field is still there. An erasure removes it when it failed or already ran. One that
  *   will still run, or is being repeated now, is kept.
  * - A message that the person only sent is in the copy with its name and its time
  *   and nothing of what it carries, and an erasure keeps it: it may be about
@@ -146,7 +146,7 @@ final readonly class StoredMessagesPlace implements PersonalDataPlaceInterface
             !$mine instanceof PersonalMessageInterface => StoredMessageKept::OnlySent,
             $stored->state === StoredMessageState::Queued => StoredMessageKept::Queued,
             $stored->state === StoredMessageState::Retrying => StoredMessageKept::Retrying,
-            $stored->state === StoredMessageState::Failed => null,
+            $stored->state === StoredMessageState::Failed, $stored->state === StoredMessageState::Done => null,
         };
     }
 

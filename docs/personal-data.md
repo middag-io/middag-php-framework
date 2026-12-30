@@ -178,6 +178,7 @@ final readonly class SendGrade implements PersonalMessageInterface
 | The message | In the copy | In an erasure |
 |---|---|---|
 | Is of the person, and failed | Its name, the time, and its fields | Erased. It can no longer be repeated |
+| Is of the person, and already ran, in a host queue that keeps a copy of it (`done`) | Its name, the time, and its fields | Erased |
 | Is of the person, and will still run | The same, with `kept_after_erasure: queued` | Kept (`queued`) |
 | Is of the person, and a worker is repeating it now | The same, with `kept_after_erasure: retrying` | Kept (`retrying`) |
 | Was only sent by the person, also while acting as somebody else or while somebody acted as them | Its name and the time, with `kept_after_erasure: only_sent`, and nothing of what it carries | Kept (`only_sent`) |

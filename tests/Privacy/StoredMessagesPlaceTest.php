@@ -12,11 +12,15 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Privacy;
 
+use DateTimeImmutable;
 use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\Transport\DoctrineStoredMessages;
+use Middag\Framework\Privacy\Contract\StoredMessagesInterface;
 use Middag\Framework\Privacy\PersonalData;
+use Middag\Framework\Privacy\StoredMessage;
 use Middag\Framework\Privacy\StoredMessagesPlace;
+use Middag\Framework\Privacy\StoredMessageState;
 use Middag\Framework\Tests\Bus\Support\BusContainer;
 use Middag\Framework\Tests\Privacy\Fixture\GradeMessage;
 use Middag\Framework\Tests\Privacy\Fixture\OwnMessagesPlace;
@@ -27,6 +31,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 use Stringable;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
 
 /**
@@ -146,6 +151,28 @@ final class StoredMessagesPlaceTest extends TestCase
 
         $this->store->connection->executeStatement('UPDATE ' . MessageStore::TABLE . " SET delivered_at = '2020-01-01 00:00:00'");
         $this->assertSame(1, $this->store->place()->erase(7)->erased);
+    }
+
+    #[Test]
+    public function theCopyOfAMessageThatRanIsErased(): void
+    {
+        $removed = 0;
+        $store = new class($removed) implements StoredMessagesInterface {
+            public function __construct(private int &$removed) {}
+
+            public function messages(): iterable
+            {
+                yield new StoredMessage(1, new Envelope(new GradeMessage(7, 'one')), new DateTimeImmutable(), StoredMessageState::Done, fn (): bool => (bool) ++$this->removed);
+            }
+        };
+        $place = new StoredMessagesPlace($store);
+
+        [$item] = iterator_to_array($place->export(7), false);
+
+        $this->assertSame('done', $item['state']);
+        $this->assertArrayNotHasKey('kept_after_erasure', $item);
+        $this->assertSame([1, []], [$place->erase(7)->erased, $place->erase(8)->kept]);
+        $this->assertSame(1, $removed);
     }
 
     #[Test]
