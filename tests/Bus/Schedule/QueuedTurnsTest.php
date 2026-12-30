@@ -48,6 +48,8 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\PdoStore;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
 use Throwable;
 
 /**
@@ -301,6 +303,23 @@ final class QueuedTurnsTest extends TestCase
         } catch (RuntimeException) {
             // The message is in the queue.
         }
+
+        self::assertFalse($this->tick());
+    }
+
+    /** In symfony/messenger 8 the worker of the schedule says it with the stamps of what it sent. */
+    #[Test]
+    public function whoSentTheRunDoesNotEndIt(): void
+    {
+        $container = $this->container();
+        $declaration = $this->declaration();
+        $sent = null;
+        $container->get(RecurringTurnInterface::class)->run($declaration, static function () use ($container, $declaration, &$sent): void {
+            $sent = $container->get('messenger.bus.default')->dispatch($declaration->createEnvelope());
+        });
+        self::assertInstanceOf(Envelope::class, $sent);
+
+        $container->get('event_dispatcher')->dispatch(new WorkerMessageHandledEvent($sent, 'scheduler_default'));
 
         self::assertFalse($this->tick());
     }

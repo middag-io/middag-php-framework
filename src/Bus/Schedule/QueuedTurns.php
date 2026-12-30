@@ -28,7 +28,6 @@ use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
 use Symfony\Component\Messenger\Event\WorkerMessageReceivedEvent;
 use Symfony\Component\Messenger\Event\WorkerMessageRetriedEvent;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
-use Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp;
 use Symfony\Component\Messenger\Transport\Sync\SyncTransport;
 use Throwable;
 
@@ -218,16 +217,14 @@ final class QueuedTurns implements EventSubscriberInterface
             return;
         }
 
-        // Tried again by hand: its turn ended when it failed for the last time.
-        if ($envelope->last(SentToFailureTransportStamp::class) instanceof SentToFailureTransportStamp) {
-            return;
-        }
-
+        // Only a queue that the run went to ends it. The worker of the schedule says
+        // "handled" too, in symfony/messenger 8 with the stamps of what it sent, and
+        // so does who repeats a run from the failure transport.
         $receiver = $event->getReceiverName();
         $this->change($stamp, static function (array $turn) use ($receiver): ?array {
             $left = array_values(array_diff($turn['in'], [$receiver]));
 
-            return $left === [] || $left === $turn['in'] ? null : ['in' => $left] + $turn;
+            return $left === [] ? null : ['in' => $left] + $turn;
         });
     }
 
