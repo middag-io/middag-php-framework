@@ -74,19 +74,14 @@ final class QueryBuilderCoverageTest extends TestCase
     }
 
     #[Test]
-    public function numericAggregateCoercesDecimalStringToFloat(): void
+    public function anExactTotalKeepsEveryDigit(): void
     {
-        $builder = QueryBuilder::on(new StubConnectionAdapter(['aggregate' => '12.5']), 'sales');
+        foreach (['12345678901234567.89', '0.10', '92233720368547758070'] as $exact) {
+            $builder = QueryBuilder::on(new StubConnectionAdapter(['aggregate' => $exact]), 'sales');
 
-        self::assertSame(12.5, $builder->sum('amount'));
-    }
-
-    #[Test]
-    public function numericAggregateCoercesExponentStringToFloat(): void
-    {
-        $builder = QueryBuilder::on(new StubConnectionAdapter(['aggregate' => '1e3']), 'sales');
-
-        self::assertSame(1000.0, $builder->avg('amount'));
+            self::assertSame($exact, $builder->sum('amount'));
+            self::assertSame($exact, $builder->avg('amount'));
+        }
     }
 
     #[Test]
