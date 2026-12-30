@@ -25,8 +25,11 @@ use ReflectionClass;
  */
 final class EverySetIsReadTest extends TestCase
 {
-    /** Between two systems, with both sides: the library alone is not one of them. */
-    private const array ELSEWHERE = ['integration'];
+    /**
+     * `grants`: who has which role, and until when, is of a host. `integration`: between
+     * two systems, with both sides, and the library alone is not one of them.
+     */
+    private const array ELSEWHERE = ['grants', 'integration'];
 
     #[Test]
     public function eachFileOfThePackageHasItsTests(): void

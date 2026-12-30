@@ -70,6 +70,22 @@ final class InfrastructureBindingsTest extends TestCase
         self::assertInstanceOf(FormValidatorInterface::class, $container->get(FormValidatorInterface::class));
     }
 
+    /** The hasher that a service receives has the cost of Symfony, so a row with the smallest one is old. */
+    #[Test]
+    public function theDefaultHasherSaysThatARowWithTheSmallestCostIsOld(): void
+    {
+        $container = new ContainerBuilder();
+        $container->setParameter('kernel.environment', 'test');
+        FrameworkDefaults::register($container);
+        PublishForTestPass::publish($container, PasswordHasherInterface::class);
+        $container->compile();
+        $hasher = $container->get(PasswordHasherInterface::class);
+
+        self::assertInstanceOf(PasswordHasherInterface::class, $hasher);
+        self::assertTrue($hasher->needsRehash((new NativePasswordHasher(cost: 4))->hash('secret')));
+        self::assertFalse($hasher->needsRehash($hasher->hash('secret')));
+    }
+
     #[Test]
     public function theStandaloneMailerDropsMailWithoutAnError(): void
     {

@@ -13,8 +13,6 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Cases\Telemetry;
 
 use Middag\Framework\Tests\Cases\CaseTestCase;
-use Middag\Framework\Tests\Cases\Known;
-use Middag\Framework\Tests\Cases\Outcome;
 use Middag\Framework\Tests\Cases\TemporaryProject;
 
 /** @internal */
@@ -48,9 +46,7 @@ final class TelemetryCasesTest extends CaseTestCase
 
     protected static function known(): array
     {
-        return [
-            't04' => new Known(Outcome::Missing, 'The library writes lines, and the line has both. It sends no number and no step of a trace, so nobody runs steps 2 and 3.', notRun: [2, 3]),
-        ];
+        return [];
     }
 
     protected function adapter(array $suite, array $case, string $path): TelemetryAdapter

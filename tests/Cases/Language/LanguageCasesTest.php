@@ -55,7 +55,6 @@ final class LanguageCasesTest extends CaseTestCase
     protected static function known(): array
     {
         return [
-            'l13' => new Known(Outcome::NotHere, 'Nobody runs it. The library sends the instant and never writes a date. The browser does it, in the zone of the person.', notRun: [1, 2]),
             'l20' => new Known(Outcome::NotHere, 'With no host there is no zone of a host, and the first step reads in UTC, as l21 asks. The two steps with a zone that the application chose are right.', [1 => ['at']]),
         ];
     }

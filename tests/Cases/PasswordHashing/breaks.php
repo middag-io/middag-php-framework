@@ -19,10 +19,6 @@ return [
     'another hasher is bound, which keeps the text' => [
         ['src/Kernel/FrameworkDefaults.php', '$container->register(NativePasswordHasher::class, NativePasswordHasher::class);', '$container->register(NativePasswordHasher::class, \\' . PlaintextPasswordHasher::class . '::class);'],
     ],
-    'a row with the smallest cost is not old' => [
-        'by' => ['w12'],
-        ['src/Kernel/FrameworkDefaults.php', '$container->register(NativePasswordHasher::class, NativePasswordHasher::class);', '$container->register(NativePasswordHasher::class, NativePasswordHasher::class)->setArguments([null, null, 4]);'],
-    ],
     'what bcrypt cuts is not hashed before' => [
         [$hasher, 'if (\PASSWORD_BCRYPT === $this->algorithm && (72 < \strlen($plainPassword)', 'if (false && (72 < \strlen($plainPassword)'],
         [$hasher, "if (str_starts_with(\$hashedPassword, '\$2') && (72 <", 'if (false && (72 <'],

@@ -34,7 +34,7 @@ return [
         ["{$framework}/Bus/Worker/DeliveryListener.php", '$this->told[$class] = true;', ''],
     ],
     'a lost delivery is told as a known failure' => [
-        'by' => ['q46', 'q49'],
+        'by' => ['q46'],
         ["{$framework}/Bus/Worker/DeliveryListener.php", "\$event->getThrowable() instanceof LostDeliveryException\n", "false\n"],
     ],
 ];

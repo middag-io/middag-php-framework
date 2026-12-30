@@ -73,10 +73,7 @@ final class MailCasesTest extends CaseTestCase
     protected static function known(): array
     {
         return [
-            'm02' => new Known(Outcome::Missing, 'The failure reaches the caller, and the next sending goes. No exception says if it is worth to send again.', [1 => ['again']]),
-            'm03' => new Known(Outcome::Missing, 'A server that did not answer is the same exception as one that was not there, and no exception says if it is worth to send again.', [1 => ['outcome', 'again']]),
             'm11' => new Known(Outcome::NotHere, 'The limit of files is of the server of a host. SMTP has none.', [1 => ['error', 'sent']]),
-            'm17' => new Known(Outcome::Fails, 'With the mail off, which is the server `null://null`, the message is dropped and the sending ends as one that was taken. Only the log says it, each time.', [1 => ['outcome', 'code', 'again', 'refused']]),
         ];
     }
 

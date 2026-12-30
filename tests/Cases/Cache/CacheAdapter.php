@@ -375,6 +375,35 @@ final class CacheAdapter
     }
 
     /**
+     * Entries that are made at the same moment, and when the cache server ends each one.
+     *
+     * @param array<string, mixed> $step
+     *
+     * @return array<string, mixed>
+     */
+    public function spread(array $step): array
+    {
+        $services = $this->services(self::OUTSIDE);
+        $area = $this->area($step['area']);
+        $period = $this->suite['areas'][$step['area']]['seconds'];
+
+        for ($entry = 0; $entry < $step['entries']; ++$entry) {
+            $services->areas->remember($area, "e{$entry}", static fn (): string => 'made', 'a');
+        }
+
+        $seconds = array_map(static fn (string $id): int => Store::$entries[$id]['seconds'], Store::of($step['area']));
+
+        if (count($seconds) !== $step['entries'] || min($seconds) < $period * (1 - $this->suite['spread'])) {
+            throw new LogicException('An entry is not there, or ends sooner than the cases say: ' . json_encode($seconds));
+        }
+
+        return [
+            'ends_together' => count(array_unique($seconds)) === 1,
+            'over_the_period' => count(array_filter($seconds, static fn (int $kept): bool => $kept === 0 || $kept > $period)),
+        ];
+    }
+
+    /**
      * Processes that start together. Symfony turns the wait off in a command
      * line, so it is turned on as in a web server.
      *

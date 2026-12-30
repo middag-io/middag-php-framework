@@ -72,9 +72,7 @@ final class QueueCasesTest extends CaseTestCase
 
     protected static function known(): array
     {
-        $known = [
-            'q49' => new Known(Outcome::Fails, 'By decision, a type is named once in the log of each process. The worker that finds the lost work is another process than the one of the failure, so it names the type again. It says that the work may have run, as the case asks.', [5 => ['warned']]),
-        ];
+        $known = [];
 
         if (!Symfony::isAtLeast('8.1')) {
             $known['q51'] = new Known(Outcome::Fails, 'Only with symfony/doctrine-messenger 7.4: a row that cannot be read is taken out and ends the worker, and is not kept with what failed. Nothing is built.', [2 => ['failed'], 3 => ['failed']]);

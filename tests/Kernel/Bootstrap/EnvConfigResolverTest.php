@@ -16,6 +16,7 @@ use Middag\Framework\Kernel\Bootstrap\EnvConfigResolver;
 use Middag\Framework\Kernel\ConfigOrigin;
 use Middag\Framework\Kernel\Enum\ConfigSource;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -98,6 +99,24 @@ final class EnvConfigResolverTest extends TestCase
         }
 
         self::assertEquals(new ConfigOrigin(ConfigSource::File, 'MFW_RETRIES'), $resolver->origin('mfw_retries'));
+    }
+
+    #[Test]
+    public function zeroIsAValueAndNotAnAbsence(): void
+    {
+        $_ENV['MFW_RETRIES'] = '0';
+        $resolver = new EnvConfigResolver(['MFW_RETRIES' => '4', 'MFW_SANDBOX' => '0']);
+
+        try {
+            self::assertSame('0', $resolver->get('mfw_retries', null, '3'));
+            self::assertEquals(new ConfigOrigin(ConfigSource::Environment, 'MFW_RETRIES', [ConfigSource::File]), $resolver->origin('mfw_retries'));
+            self::assertTrue($resolver->has('mfw_retries'));
+        } finally {
+            unset($_ENV['MFW_RETRIES']);
+        }
+
+        self::assertSame('0', $resolver->get('mfw_sandbox', null, '1'));
+        self::assertEquals(new ConfigOrigin(ConfigSource::File, 'MFW_SANDBOX'), $resolver->origin('mfw_sandbox'));
     }
 
     #[Test]

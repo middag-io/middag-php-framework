@@ -27,8 +27,16 @@ return [
         [$data, "                \$places[\$place] = \$this->eraseFrom(\$place, \$person);\n            } catch (PlaceFailedException) {\n                \$failed[] = \$place;", "                \$places[\$place] = \$this->eraseFrom(\$place, \$person);\n            } catch (PlaceFailedException) {\n                \$failed[] = \$place;\n                break;"],
     ],
     'the reason of what stays is lost' => [
-        'by' => ['p08'],
+        'by' => ['p05'],
         ['src/Privacy/PlaceErasure.php', "        if (\$count === 0) {\n            return \$this;\n        }\n\n        \$kept", "        if (true) {\n            return \$this;\n        }\n\n        \$kept"],
+    ],
+    'what ends by itself is lost' => [
+        'by' => ['p05'],
+        ['src/Privacy/PlaceErasure.php', '$expiring[$days] = ($expiring[$days] ?? 0) + $count;', ''],
+    ],
+    'what was detached is lost' => [
+        'by' => ['p05'],
+        ['src/Privacy/PlaceErasure.php', 'return new self($erased, $anonymized, detached: $detached);', 'return new self($erased, $anonymized);'],
     ],
     'what the other places gave does not count when one failed' => [
         'by' => ['p03'],

@@ -1,8 +1,0 @@
-{
-  "name": "example/grants",
-  "autoload": {
-    "psr-4": {
-      "Middag\\Framework\\Tests\\Cases\\Grants\\App\\src\\": "src/"
-    }
-  }
-}

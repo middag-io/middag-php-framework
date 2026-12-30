@@ -45,7 +45,6 @@ final class DatabaseCasesTest extends CaseTestCase
     protected static function known(): array
     {
         return [
-            'd09' => new Known(Outcome::NotHere, 'The library says how many rows changed. To compare, and the code of the wrong count, are of the application.', [1 => ['code']]),
             'd12 connection' => new Known(Outcome::NotHere, 'Nobody runs the mail here: this adapter has no work for after the commit, and who writes sends it. The write is checked.', [2 => ['called']]),
             'd13 connection' => new Known(Outcome::NotHere, 'Nobody runs the mail here: this adapter has no work for after the commit, and who writes sends it. That the write is undone is checked.', [1 => ['called']]),
         ];
