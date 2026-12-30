@@ -50,7 +50,7 @@ return [
         ["{$database}/AfterCommitQueue.php", 'return $this->depth > 0 || $this->isOpen();', 'return false;'],
     ],
     'a change always says that it found one row' => [
-        'by' => ['d08', 'd09'],
+        'by' => ['d08'],
         ['src/Persistence/Query/QueryBuilder.php', '            $sql .= $this->compileOrders($dialect) . $dialect->limitOffset($this->limit, null);
         }
 

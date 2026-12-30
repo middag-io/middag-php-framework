@@ -36,7 +36,6 @@ final class NoticeCasesTest extends CaseTestCase
     {
         return [
             'r04' => new Known(Outcome::NotHere, 'Nobody runs it: which senders there are, and what is answered to another one, is of the application. The library checks a signature with the secret that it receives.', notRun: [1]),
-            'r17' => new Known(Outcome::NotHere, 'Nobody runs it: the library has no limit for the size of a body. The server, PHP or the application has it.', notRun: [1]),
         ];
     }
 

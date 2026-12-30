@@ -13,8 +13,6 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Cases\Line;
 
 use Middag\Framework\Tests\Cases\CaseTestCase;
-use Middag\Framework\Tests\Cases\Known;
-use Middag\Framework\Tests\Cases\Outcome;
 use Middag\Framework\Tests\Cases\TemporaryProject;
 
 /** @internal */
@@ -34,9 +32,7 @@ final class LineCasesTest extends CaseTestCase
 
     protected static function known(): array
     {
-        return [
-            'w10' => new Known(Outcome::Fails, 'A longer time that is asked for is the time. A shorter one is too: 5 seconds in the place of 30.', [2 => ['seconds']]),
-        ];
+        return [];
     }
 
     protected function adapter(array $suite, array $case, string $path): LineAdapter

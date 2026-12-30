@@ -13,8 +13,6 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Cases\PasswordHashing;
 
 use Middag\Framework\Tests\Cases\CaseTestCase;
-use Middag\Framework\Tests\Cases\Known;
-use Middag\Framework\Tests\Cases\Outcome;
 use Middag\Framework\Tests\Cases\TemporaryProject;
 
 /** @internal */
@@ -39,9 +37,7 @@ final class PasswordHashingCasesTest extends CaseTestCase
 
     protected static function known(): array
     {
-        return [
-            'w12' => new Known(Outcome::NotHere, 'The library says that a row is old, with `needsRehash()`. The table of the accounts is of the application, and it is there that the row is changed when the person enters.', [6 => ['method']]),
-        ];
+        return [];
     }
 
     protected function adapter(array $suite, array $case, string $path): PasswordHashingAdapter

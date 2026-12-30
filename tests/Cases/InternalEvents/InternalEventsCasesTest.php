@@ -13,8 +13,6 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Cases\InternalEvents;
 
 use Middag\Framework\Tests\Cases\CaseTestCase;
-use Middag\Framework\Tests\Cases\Known;
-use Middag\Framework\Tests\Cases\Outcome;
 use Middag\Framework\Tests\Cases\TemporaryProject;
 
 /** @internal */
@@ -39,9 +37,7 @@ final class InternalEventsCasesTest extends CaseTestCase
 
     protected static function known(): array
     {
-        return [
-            's13' => new Known(Outcome::Missing, 'The value is the same. The library leaves no filter out, so it has nothing that says which ones were: what a filter returns is the value of the next one.', [1 => ['left_out']]),
-        ];
+        return [];
     }
 
     protected function adapter(array $suite, array $case, string $path): InternalEventsAdapter

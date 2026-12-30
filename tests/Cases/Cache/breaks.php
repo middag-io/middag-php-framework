@@ -46,6 +46,18 @@ return [
         ["{$cache}/AreaCache.php", 'if (!$area->accepts($value)) {', 'if (false) {'],
         ["{$cache}/AreaCache.php", "array_key_exists('value', \$kept) && \$area->accepts(\$kept['value'])", "array_key_exists('value', \$kept)"],
     ],
+    'entries made together end together' => [
+        'by' => ['k31'],
+        ["{$cache}/AreaCache.php", 'return $seconds - random_int(0, intdiv($seconds, 10));', 'return $seconds;'],
+    ],
+    'an entry lasts longer than the period' => [
+        'by' => ['k31'],
+        ["{$cache}/AreaCache.php", 'return $seconds - random_int(0, intdiv($seconds, 10));', 'return $seconds + random_int(0, intdiv($seconds, 10));'],
+    ],
+    'what does not exist is kept for the whole period' => [
+        'by' => ['k33'],
+        ["{$cache}/AreaCache.php", '$value === null ? $area->absentSeconds : $area->seconds', '$area->seconds'],
+    ],
     'an entry has no period' => [
         ["{$cache}/AreaCache.php", '$item->expiresAfter(self::secondsOf($area, $loaded[0]));', ''],
     ],

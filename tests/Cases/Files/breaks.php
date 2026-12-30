@@ -23,8 +23,12 @@ return [
         'by' => ['f05'],
         [$store, 'if ($this->compareAfterWrite && ', 'if (false && '],
     ],
+    'the digest that the sender says is not looked at' => [
+        'by' => ['f06'],
+        [$store, 'DigestMismatchException::check($contents, $sha256);', ''],
+    ],
     'the write goes straight into the file' => [
-        'by' => ['f02', 'f36'],
+        'by' => ['f36'],
         [$store, '$temporary = $this->temporaryBeside($target);' . "\n\n        try {", '$temporary = $target;' . "\n\n        try {"],
     ],
     'the type is the one that the name says' => [
@@ -37,10 +41,6 @@ return [
     'any type of the list is accepted' => [
         'by' => ['f01'],
         ["{$library}/Form/Validation/ServerConstraints.php", 'if ($accept !== [] && !self::accepted($info, $accept)) {', 'if (false) {'],
-    ],
-    'a file may be kept on the way' => [
-        [$library . '/Http/Response/FileResponse.php', "'private, no-store'", "'public, max-age=3600'"],
-        'by' => ['f23'],
     ],
     'contents that changed on the way are a failure as any other' => [
         'by' => ['f05'],

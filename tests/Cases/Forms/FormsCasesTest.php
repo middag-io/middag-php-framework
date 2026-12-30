@@ -13,8 +13,6 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Cases\Forms;
 
 use Middag\Framework\Tests\Cases\CaseTestCase;
-use Middag\Framework\Tests\Cases\Known;
-use Middag\Framework\Tests\Cases\Outcome;
 use Middag\Framework\Tests\Cases\TemporaryProject;
 
 /** @internal */
@@ -39,9 +37,7 @@ final class FormsCasesTest extends CaseTestCase
 
     protected static function known(): array
     {
-        return [
-            'c07' => new Known(Outcome::NotHere, 'Nobody runs it. The operator of a condition is an enum of `middag-io/ui`, so a condition with one that is not in the list cannot be written.', notRun: [1]),
-        ];
+        return [];
     }
 
     protected function adapter(array $suite, array $case, string $path): FormsAdapter

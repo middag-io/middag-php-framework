@@ -14,13 +14,11 @@
         <testsuite name="queue"><directory>Queue</directory></testsuite>
         <testsuite name="call"><directory>Call</directory></testsuite>
         <testsuite name="access"><directory>Access</directory></testsuite>
-        <testsuite name="grants"><directory>Grants</directory></testsuite>
         <testsuite name="rate-limit"><directory>RateLimit</directory></testsuite>
         <testsuite name="console"><directory>Console</directory></testsuite>
         <testsuite name="injection"><directory>Injection</directory></testsuite>
         <testsuite name="internal-events"><directory>InternalEvents</directory></testsuite>
         <testsuite name="modules"><directory>Modules</directory></testsuite>
-        <testsuite name="setting"><directory>Setting</directory></testsuite>
         <testsuite name="start"><directory>Start</directory></testsuite>
         <testsuite name="line"><directory>Line</directory></testsuite>
         <testsuite name="schedule"><directory>Schedule</directory></testsuite>

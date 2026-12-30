@@ -41,13 +41,9 @@ final readonly class PersonalDataAdapter
 
     private PersonalData $data;
 
-    /** @var array<string, array<string, mixed>> what the suite says of each source */
-    private array $sources;
-
     /** @param array<string, mixed> $suite */
     public function __construct(array $suite, string $folder)
     {
-        $this->sources = $suite['sources'];
         Rows::$all = [];
 
         foreach ($suite['data'] as [$source, , $id, $person, $text]) {
@@ -106,30 +102,43 @@ final readonly class PersonalDataAdapter
 
         /** @var ErasureResult $result */
         $result = $process->getReturn();
-        // The library counts, and the case names: the rows of the places where the library says that something was erased.
-        $deleted = [];
+        // The library counts, and the case names: what it counts in a place has to be the rows that changed, or that stay, there.
+        $answer = ['deleted' => [], 'anonymized' => [], 'detached' => [], 'kept' => [], 'expiring' => []];
 
         foreach ($result->places as $place => $erasure) {
             $rows = array_filter($before, static fn (array $row): bool => $row['source'] === $place && $row['person'] === $step['person']);
-            $gone = array_keys(array_diff_key($rows, Rows::$all));
+            $changed = [
+                'deleted' => array_keys(array_diff_key($rows, Rows::$all)),
+                'anonymized' => self::changedIn('text', $rows),
+                'detached' => self::changedIn('detached', $rows),
+            ];
+            $said = ['deleted' => $erasure->erased, 'anonymized' => $erasure->anonymized, 'detached' => $erasure->detached];
 
-            if ($erasure->erased !== count($gone)) {
-                throw new LogicException("The library says {$erasure->erased} erased in {$place}, and it was " . count($gone) . '.');
+            if ($said !== array_map(count(...), $changed)) {
+                throw new LogicException("The library says something else of {$place}: " . json_encode([$said, $changed]));
             }
 
-            // What stays with the person in it comes back with the reason that the suite gives to its source.
-            $reason = $this->sources[$place]['reason'] ?? null;
-
-            if ($reason !== null && $rows !== [] && $erasure->kept !== [$reason => count($rows)]) {
-                throw new LogicException("The library does not say why the rows of {$place} stay: " . json_encode($erasure->kept));
+            foreach ($changed as $what => $ids) {
+                array_push($answer[$what], ...$ids);
             }
 
-            array_push($deleted, ...$gone);
+            // What stays with the person in it is every row of the place, with one reason or one period.
+            foreach (['kept' => $erasure->kept, 'expiring' => $erasure->expiring] as $what => $said) {
+                if ($said !== [] && array_values($said) !== [count($rows)]) {
+                    throw new LogicException("The library says something else of {$place}: " . json_encode($said));
+                }
+
+                if ($said !== []) {
+                    array_push($answer[$what], ...array_map(static fn (string $id): array => [$id, array_key_first($said)], array_keys($rows)));
+                }
+            }
         }
 
-        sort($deleted);
+        foreach (array_keys($answer) as $what) {
+            sort($answer[$what]);
+        }
 
-        return ['status' => $result->isComplete() ? 'done' : 'incomplete', 'failed' => $result->failed, 'deleted' => $deleted];
+        return ['status' => $result->isComplete() ? 'done' : 'incomplete', 'failed' => $result->failed] + $answer;
     }
 
     /**
@@ -166,5 +175,15 @@ final readonly class PersonalDataAdapter
         exec(implode(' ', array_map(escapeshellarg(...), [PHP_BINARY, '-d', 'display_errors=1', '-r', $code, dirname((string) (new ReflectionClass(ClassLoader::class))->getFileName(), 2) . '/autoload.php'])) . ' 2>&1', $output);
 
         return ['error' => str_contains(implode('', $output), 'PersonalDataPlaceInterface::erase') ? 'on_erase_required' : null];
+    }
+
+    /**
+     * @param array<string, array<string, mixed>> $rows
+     *
+     * @return list<string> the ids of the rows that are still there, with another value in the field
+     */
+    private static function changedIn(string $field, array $rows): array
+    {
+        return array_keys(array_filter($rows, static fn (array $row, string $id): bool => isset(Rows::$all[$id]) && Rows::$all[$id][$field] !== $row[$field], ARRAY_FILTER_USE_BOTH));
     }
 }
