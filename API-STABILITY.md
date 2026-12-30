@@ -130,6 +130,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Bus\Conformance\HostReceiverConformanceTestCase`
 - `Middag\Framework\Bus\Conformance\HostTaskFailureSemanticsConformanceTestCase`
 - `Middag\Framework\Bus\Conformance\RecurringTurnConformanceTestCase`
+- `Middag\Framework\Bus\Conformance\RecurringTurnStoreConformanceTestCase`
 - `Middag\Framework\Bus\Conformance\UserContextResolverConformanceTestCase`
 - `Middag\Framework\Bus\Context\UserContextStamp`
 - `Middag\Framework\Bus\Context\Impersonation`
@@ -138,6 +139,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Bus\Contract\CommandInterface`
 - `Middag\Framework\Bus\Contract\DeliveryTimeInterface`
 - `Middag\Framework\Bus\Contract\RecurringTurnInterface`
+- `Middag\Framework\Bus\Contract\RecurringTurnStoreInterface`
 - `Middag\Framework\Bus\Contract\UserContextResolverInterface`
 - `Middag\Framework\Bus\DependencyInjection\BusOptions`
 - `Middag\Framework\Bus\DeliveryPolicies`
@@ -160,6 +162,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Bus\MessageBusFactory`
 - `Middag\Framework\Bus\Middleware\ProfilingMiddleware`
 - `Middag\Framework\Bus\NullUserContextResolver`
+- `Middag\Framework\Bus\Schedule\QueuedTurns`
 - `Middag\Framework\Bus\Schedule\RecurrenceKind`
 - `Middag\Framework\Bus\Schedule\RecurringCommandCatalog`
 - `Middag\Framework\Bus\Schedule\RecurringCommandDeclaration`
@@ -678,6 +681,7 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 |---|---|---|---|
 | `Middag\Framework\Bus\Contract\UserContextResolverInterface` | A | `@api`, full promise | `Bus\NullUserContextResolver`, `Http\Auth\SessionUserContextResolver` |
 | `Middag\Framework\Bus\Contract\RecurringTurnInterface` | A | `@api`, full promise | `Bus\Schedule\ScheduleTurns`, with the `schedule` option of `StandaloneApp` |
+| `Middag\Framework\Bus\Contract\RecurringTurnStoreInterface` | A | `@api`, full promise | the state of the `schedule` option of `StandaloneApp`; a container with no store does not keep the turn of a queued run |
 | `Middag\Framework\Database\Contract\ConnectionAdapterInterface` | A | `@api`, full promise | `Database\PdoConnectionAdapter` |
 | `Middag\Framework\Database\Contract\SqlDialectInterface` | A | `@api`, full promise | chosen by the PDO driver of `PdoConnectionAdapter` |
 | `Middag\Framework\Database\Contract\VersionTrackerInterface` | A | `@api`, full promise | `Database\Schema\MysqlVersionTracker` |

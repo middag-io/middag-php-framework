@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Bus\Transport;
 
+use Middag\Framework\Bus\Schedule\QueuedTurns;
 use Middag\Framework\Bus\Schedule\ScheduleTurns;
 use Psr\Clock\ClockInterface;
 use Psr\Container\ContainerInterface;
@@ -43,6 +44,7 @@ final readonly class ScheduleTransportFactory implements TransportFactoryInterfa
         private ClockInterface $clock,
         private ?ScheduleTurns $turns,
         private LoggerInterface $logger,
+        private ?QueuedTurns $queued = null,
     ) {
         $this->names = new SchedulerTransportFactory($providers, $clock);
     }
@@ -55,7 +57,7 @@ final readonly class ScheduleTransportFactory implements TransportFactoryInterfa
         $provider = $this->providers->get($name);
         \assert($provider instanceof ScheduleProviderInterface);
 
-        return new ScheduleTransport(new MessageGenerator($this->withTurns($name, $provider), $name, $this->clock), $name, $this->turns, $this->logger);
+        return new ScheduleTransport(new MessageGenerator($this->withTurns($name, $provider), $name, $this->clock), $name, $this->turns, $this->logger, $this->queued);
     }
 
     public function supports(#[SensitiveParameter] string $dsn, array $options): bool

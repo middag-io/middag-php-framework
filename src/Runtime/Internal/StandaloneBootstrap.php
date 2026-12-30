@@ -16,6 +16,7 @@ use Doctrine\DBAL\Connection as DbalConnection;
 use LogicException;
 use Middag\Framework\Bus\Attribute\Delivery;
 use Middag\Framework\Bus\Contract\RecurringTurnInterface;
+use Middag\Framework\Bus\Contract\RecurringTurnStoreInterface;
 use Middag\Framework\Bus\Contract\UserContextResolverInterface;
 use Middag\Framework\Bus\DependencyInjection\MessengerConfigurator;
 use Middag\Framework\Bus\DependencyInjection\MessengerConsoleCommands;
@@ -24,6 +25,8 @@ use Middag\Framework\Bus\DependencyInjection\MessengerOptions;
 use Middag\Framework\Bus\DependencyInjection\TransportOptions;
 use Middag\Framework\Bus\DependencyInjection\UserContextMiddlewarePass;
 use Middag\Framework\Bus\Middleware\LeftTransactionMiddleware;
+use Middag\Framework\Bus\Schedule\CacheTurnStore;
+use Middag\Framework\Bus\Schedule\QueuedTurns;
 use Middag\Framework\Bus\Schedule\ScheduleTurns;
 use Middag\Framework\Bus\Transport\ScheduleTransportFactory;
 use Middag\Framework\Cache\CacheBindings;
@@ -591,12 +594,16 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
                 ->setFactory([StandaloneSchedule::class, 'turns'])
                 ->setArguments([new Reference(ScheduleOptions::class), new Reference(ClockInterface::class), '%' . ComponentIdentity::PARAMETER . '%']);
             $builder->setAlias(RecurringTurnInterface::class, ScheduleTurns::class);
+            $builder->register(RecurringTurnStoreInterface::class, CacheTurnStore::class)
+                ->setFactory([StandaloneSchedule::class, 'queuedTurns'])
+                ->setArguments([new Reference(ScheduleOptions::class), '%' . ComponentIdentity::PARAMETER . '%']);
         }
 
         $builder->getDefinition('scheduler.messenger_transport_factory')
             ->setClass(ScheduleTransportFactory::class)
             ->addArgument(new Reference(ScheduleTurns::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE))
-            ->addArgument(new Reference(LoggerInterface::class));
+            ->addArgument(new Reference(LoggerInterface::class))
+            ->addArgument(new Reference(QueuedTurns::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE));
 
         $transports = [];
 

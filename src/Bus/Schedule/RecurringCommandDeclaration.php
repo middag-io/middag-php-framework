@@ -15,6 +15,7 @@ namespace Middag\Framework\Bus\Schedule;
 use DateInterval;
 use DateTimeImmutable;
 use InvalidArgumentException;
+use Symfony\Component\Messenger\Envelope;
 use Throwable;
 
 /**
@@ -71,6 +72,15 @@ final readonly class RecurringCommandDeclaration
     public function createCommand(): object
     {
         return new ($this->commandClass)(...$this->arguments);
+    }
+
+    /**
+     * The command as a scheduler sends it: with the name of this declaration, so
+     * that a run that goes to a queue keeps the turn ({@see QueuedTurns}).
+     */
+    public function createEnvelope(): Envelope
+    {
+        return new Envelope($this->createCommand(), [new DeclarationStamp($this->id())]);
     }
 
     /**

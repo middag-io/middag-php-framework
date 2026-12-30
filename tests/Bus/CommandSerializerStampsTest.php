@@ -18,6 +18,7 @@ use Middag\Framework\Bus\Context\FirstDispatchStamp;
 use Middag\Framework\Bus\Context\Impersonation;
 use Middag\Framework\Bus\Context\RequestIdStamp;
 use Middag\Framework\Bus\Context\UserContextStamp;
+use Middag\Framework\Bus\Schedule\TurnStamp;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -53,6 +54,20 @@ final class CommandSerializerStampsTest extends TestCase
     }
 
     #[Test]
+    public function theTurnOfARecurringCommandComesBackAndABadOneLosesNoWork(): void
+    {
+        $encoded = $this->serializer->encode(new Envelope(new RecordCommand('x'), [new TurnStamp('0a1b2c3d', '0123456789abcdef')]));
+
+        self::assertEquals(new TurnStamp('0a1b2c3d', '0123456789abcdef'), $this->serializer->decode($encoded)->last(TurnStamp::class));
+
+        $encoded['headers']['X-Message-Stamp-turn'] = '[{"id":"../x","number":7}]';
+        $decoded = $this->serializer->decode($encoded);
+
+        self::assertNotInstanceOf(TurnStamp::class, $decoded->last(TurnStamp::class));
+        self::assertEquals(new RecordCommand('x'), $decoded->getMessage());
+    }
+
+    #[Test]
     public function everyStampOfTheListIsWrittenUnderItsAlias(): void
     {
         $encoded = $this->serializer->encode(new Envelope(new RecordCommand('x'), [
@@ -65,6 +80,7 @@ final class CommandSerializerStampsTest extends TestCase
             new UserContextStamp(7),
             new FirstDispatchStamp(1_000),
             new RequestIdStamp('r-1'),
+            new TurnStamp('0a1b2c3d', '0123456789abcdef'),
             new HandledStamp('result', 'Handler::__invoke'),
         ]));
 
@@ -79,6 +95,7 @@ final class CommandSerializerStampsTest extends TestCase
             'X-Message-Stamp-user-context',
             'X-Message-Stamp-first-dispatch',
             'X-Message-Stamp-request-id',
+            'X-Message-Stamp-turn',
             'X-Message-Stamp-handled',
         ], array_keys($encoded['headers']));
     }
