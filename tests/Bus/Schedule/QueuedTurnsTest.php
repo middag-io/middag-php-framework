@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Bus\Schedule;
 
+use Closure;
 use Doctrine\DBAL\Connection as DbalConnection;
 use Doctrine\DBAL\DriverManager;
 use Fiber;
@@ -50,6 +51,8 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\PdoStore;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
+use Symfony\Component\Messenger\Stamp\StampInterface;
 use Throwable;
 
 /**
@@ -311,18 +314,14 @@ final class QueuedTurnsTest extends TestCase
     public function aHostThatDeliversOrGivesUpByItselfSaysSo(): void
     {
         $container = $this->container();
-        $declaration = $this->declaration();
-        $sent = null;
-        $container->get(RecurringTurnInterface::class)->run($declaration, static function () use ($container, $declaration, &$sent): void {
-            $sent = $container->get('messenger.bus.default')->dispatch($declaration->createEnvelope());
-        });
-        self::assertInstanceOf(Envelope::class, $sent);
+        $sent = $this->sent();
         $turns = $container->get('test.turns');
         self::assertInstanceOf(QueuedTurns::class, $turns);
 
         $turns->goesOn($sent, 7200);
+        $turns->goesOn($sent);
         $this->clock->sleep(86_400 + 7199);
-        self::assertFalse($this->tick());
+        self::assertFalse($this->tick(), 'news of the work never makes its turn shorter');
 
         $turns->ended($sent, 'another');
         self::assertFalse($this->tick());
@@ -334,17 +333,65 @@ final class QueuedTurnsTest extends TestCase
         self::assertFalse($this->tick(), 'a message with no turn ends none');
     }
 
+    /** The time passed, and the worker gives news at the moment that the next run takes the turn away. */
+    #[Test]
+    public function newsThatComesWhileTheTimeEndsKeepsTheTurn(): void
+    {
+        $this->tick();
+        $this->clock->sleep(86_400);
+
+        self::assertFalse($this->tick($this->storeThatChangesOnce(static fn (array $turn): array => ['until' => $turn['until'] + 600] + $turn)));
+        self::assertSame([], $this->notices());
+        self::assertSame(1, $this->rows());
+    }
+
+    /** Another worker changes the turn between the reading and the writing. */
+    #[Test]
+    public function anEndThatLosesTheRaceIsTriedAgain(): void
+    {
+        $this->container($this->storeThatChangesOnce(static fn (array $turn): array => ['until' => $turn['until'] + 600] + $turn))
+            ->get('test.turns')->ended($this->sent(), 'async');
+
+        self::assertTrue($this->tick());
+    }
+
+    #[Test]
+    public function anEndDoesNotTakeTheTurnThatAnotherRunGotMeanwhile(): void
+    {
+        $this->container($this->storeThatChangesOnce(static fn (array $turn): array => ['number' => 'another'] + $turn))
+            ->get('test.turns')->ended($this->sent(), 'async');
+
+        self::assertFalse($this->tick());
+    }
+
+    #[Test]
+    public function theWaitOfTheSendingIsNotPartOfTheTimeOfTheWork(): void
+    {
+        $this->delivery = new Delivery(deadlineSeconds: 600);
+        $this->sent(new DelayStamp(7_200_000));
+
+        $this->clock->sleep(7200 + 599);
+        self::assertFalse($this->tick());
+        $this->clock->sleep(1);
+        self::assertTrue($this->tick());
+    }
+
+    #[Test]
+    public function aMessageWhoseTurnWasNotKeptHasNoNumber(): void
+    {
+        $refuses = $this->createStub(RecurringTurnStoreInterface::class);
+        $refuses->method('swap')->willReturn(false);
+
+        self::assertNotInstanceOf(TurnStamp::class, $this->sent(store: $refuses)->last(TurnStamp::class));
+        self::assertInstanceOf(TurnStamp::class, $this->sent()->last(TurnStamp::class));
+    }
+
     /** In symfony/messenger 8 the worker of the schedule says it with the stamps of what it sent. */
     #[Test]
     public function whoSentTheRunDoesNotEndIt(): void
     {
         $container = $this->container();
-        $declaration = $this->declaration();
-        $sent = null;
-        $container->get(RecurringTurnInterface::class)->run($declaration, static function () use ($container, $declaration, &$sent): void {
-            $sent = $container->get('messenger.bus.default')->dispatch($declaration->createEnvelope());
-        });
-        self::assertInstanceOf(Envelope::class, $sent);
+        $sent = $this->sent();
 
         $container->get('event_dispatcher')->dispatch(new WorkerMessageHandledEvent($sent, 'scheduler_default'));
 
@@ -408,6 +455,50 @@ final class QueuedTurnsTest extends TestCase
         return $container->get(RecurringTurnInterface::class)->run($declaration, static function () use ($container, $declaration): void {
             $container->get('messenger.bus.default')->dispatch($declaration->createEnvelope());
         });
+    }
+
+    /** The run that a schedule sent, as it went to the queue. */
+    private function sent(?StampInterface $stamp = null, ?RecurringTurnStoreInterface $store = null): Envelope
+    {
+        $container = $this->container($store);
+        $declaration = $this->declaration();
+        $sent = null;
+        $container->get(RecurringTurnInterface::class)->run($declaration, static function () use ($container, $declaration, $stamp, &$sent): void {
+            $sent = $container->get('messenger.bus.default')->dispatch($declaration->createEnvelope()->with(...array_filter([$stamp])));
+        });
+        self::assertInstanceOf(Envelope::class, $sent);
+
+        return $sent;
+    }
+
+    /**
+     * The store, where another process changes the turn just before the first change.
+     *
+     * @param Closure(array<string, mixed>): array<string, mixed> $change
+     */
+    private function storeThatChangesOnce(Closure $change): RecurringTurnStoreInterface
+    {
+        return new class(new CacheTurnStore(new LockFactory($this->locks), $this->state, 'app'), $change) implements RecurringTurnStoreInterface {
+            private bool $changed = false;
+
+            /** @param Closure(array<string, mixed>): array<string, mixed> $change */
+            public function __construct(private readonly RecurringTurnStoreInterface $store, private readonly Closure $change) {}
+
+            public function get(string $id): ?string
+            {
+                return $this->store->get($id);
+            }
+
+            public function swap(string $id, ?string $from, ?string $to): bool
+            {
+                if (!$this->changed && $from !== null) {
+                    $this->changed = true;
+                    $this->store->swap($id, $from, json_encode(($this->change)(json_decode($from, true, 8, JSON_THROW_ON_ERROR)), JSON_THROW_ON_ERROR));
+                }
+
+                return $this->store->swap($id, $from, $to);
+            }
+        };
     }
 
     private function declaration(): RecurringCommandDeclaration
