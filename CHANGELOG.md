@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.0.0-rc.47](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.46...v2.0.0-rc.47) (2026-12-30)
+
+
+### Bug Fixes
+
+* **http:** copy the headers of the redirect as every Symfony line accepts ([f408b64](https://github.com/middag-io/middag-php-framework/commit/f408b645db6beaa8897fc7892945845ee685e3a9))
+* **http:** make a redirect to another site a full page visit ([da7b5cc](https://github.com/middag-io/middag-php-framework/commit/da7b5ccf8c11b7a1fcf005c8e32a63da87cd537f))
+
 ## [2.0.0-rc.46](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.45...v2.0.0-rc.46) (2026-12-30)
 
 
