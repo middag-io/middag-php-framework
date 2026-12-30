@@ -9,6 +9,20 @@ supported releases.
 A release candidate has no support promise. This section says what a project
 that already runs one has to look at.
 
+### To 2.0.0-rc.48
+
+**A full page visit says when the action accepted what was sent.** On an Inertia visit with
+POST, PUT, PATCH or DELETE, the 409 with `X-Inertia-Location` that the action answered
+carries `X-Middag-Accepted: 1`, so the client leaves the page without asking about what was
+typed. It does so for a redirect to another site and for `InertiaAdapter::location()`. The
+answer of the access check, of a route middleware or of an exception does not carry it, nor
+does one that keeps validation errors for the next page. Without the header the client asks,
+as before.
+
+What to do: nothing in most applications. An action that refuses by itself and still sends
+the person to another page sets `X-Middag-Accepted: 0` in its answer, and the library leaves
+it as it is.
+
 ### To 2.0.0-rc.47
 
 **A redirect to another site is a full page visit.** On an Inertia visit, a redirect to
