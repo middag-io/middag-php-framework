@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.0.0-rc.45](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.44...v2.0.0-rc.45) (2026-12-30)
+
+
+### Features
+
+* **privacy:** declare the messages that failed as a place of personal data ([fb87427](https://github.com/middag-io/middag-php-framework/commit/fb87427f11c9c92a9224c1ff66f05bbb524d38ed))
+* **privacy:** erase the copy that a host queue keeps of a message that ran ([dbb54ed](https://github.com/middag-io/middag-php-framework/commit/dbb54ed6ea43fc99eabc76a1ca535df3e90fc132))
+
+
+### Bug Fixes
+
+* **privacy:** leave out only the fields of the message that cannot be read ([933701d](https://github.com/middag-io/middag-php-framework/commit/933701d1a2fdbc8a87cc827d545e50e995008380))
+* **privacy:** read the queue before the failures, and let a host read the messages in parts ([c03f8fe](https://github.com/middag-io/middag-php-framework/commit/c03f8fe0add1981db8fbec392a2c1343539a4842))
+* **privacy:** start again from a mark that names no row, and accept a transport with a number as its name ([a31d193](https://github.com/middag-io/middag-php-framework/commit/a31d19315ea4bbe2c1f3094538055c5cadc3891e))
+
 ## [2.0.0-rc.44](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.43...v2.0.0-rc.44) (2026-12-29)
 
 
