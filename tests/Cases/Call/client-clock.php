@@ -29,6 +29,14 @@ namespace Symfony\Component\HttpClient\Response {
     {
         CaseTime::$microseconds += $microseconds;
     }
+
+    // The one that Symfony waits with since 7.4.28 and 8.2.3; the older ones use usleep().
+    function time_nanosleep(int $seconds, int $nanoseconds): bool
+    {
+        CaseTime::$microseconds += $seconds * 1_000_000 + intdiv($nanoseconds, 1000);
+
+        return true;
+    }
 }
 
 namespace Middag\Framework\Http\Client {
