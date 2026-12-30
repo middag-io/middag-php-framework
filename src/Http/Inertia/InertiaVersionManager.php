@@ -101,6 +101,19 @@ final class InertiaVersionManager
     }
 
     /**
+     * Whether maybe nobody sees the answer: the client or the browser asks for the page
+     * before a click, or asks only for its headers. It spends no notice and no field error.
+     *
+     * @internal
+     */
+    public static function isOnlyAhead(Request $request): bool
+    {
+        $purpose = $request->headers->get('Purpose') . ';' . $request->headers->get('Sec-Purpose');
+
+        return $request->isMethod('HEAD') || str_contains(strtolower($purpose), 'prefetch');
+    }
+
+    /**
      * The build part of the version: the manual override, the md5 of the
      * bundle when it exists, otherwise `dev`.
      */

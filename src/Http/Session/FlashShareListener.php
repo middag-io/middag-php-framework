@@ -76,7 +76,7 @@ final readonly class FlashShareListener
         $flash = $session instanceof FlashBagAwareSessionInterface ? $session->getFlashBag() : null;
 
         InertiaManager::share('flash', $flash instanceof FlashBagInterface ? static fn (): FlashMessages => FlashMessages::fromArray($flash->all()) : FlashMessages::fromArray([]));
-        // The browser loads the page again at once, and that one shows them.
-        InertiaManager::share('errors', InertiaVersionManager::isOutdated($request) ? new FormErrors() : (new FlashedErrors($session, $this->errorsKey))->pull());
+        // The page that the person sees comes after this answer, and that one shows them.
+        InertiaManager::share('errors', InertiaVersionManager::isOutdated($request) || InertiaVersionManager::isOnlyAhead($request) ? new FormErrors() : (new FlashedErrors($session, $this->errorsKey))->pull());
     }
 }

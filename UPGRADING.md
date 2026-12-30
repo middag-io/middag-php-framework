@@ -43,12 +43,19 @@ browser asks for ahead (`Purpose: prefetch`) has an empty `flash` and leaves the
 
 **The validation errors pass through a new version.** After a deploy, the visit that follows
 a refused form gets the 409 of the new version, and the page that the browser loads again
-has the errors. They were lost.
+has the errors. They were lost. A page asked for ahead, or a `HEAD`, leaves them too.
 
 What to do: nothing in a page of Inertia. Code that reads `InertiaManager::getShared()['flash']`
 gets a closure now, and calling it spends the messages. A page that is not of Inertia and
 shows the notices reads them from the session, with `getFlashBag()->all()`; one that does not
 show them leaves them for the next page.
+
+**A recurring command that a person repeats takes the turn of its schedule.**
+`messenger:failed:retry` ran it even when another run was going on. Now it repeats nothing
+then, says so and ends with 3, and the message stays in the failures with the same id.
+
+What to do: a script that repeats failures reads the 3 as "try later". `--redispatch` of
+Symfony 8 is refused for a recurring command.
 
 ### To 2.0.0-rc.47
 
