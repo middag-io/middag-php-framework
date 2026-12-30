@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.0.0-rc.46](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.45...v2.0.0-rc.46) (2026-12-30)
+
+
+### Features
+
+* **bus:** keep the turn of a recurring command that goes to a queue ([c3f6f2b](https://github.com/middag-io/middag-php-framework/commit/c3f6f2bbe8842e54e6e4864f24cbd442f713e066))
+* **bus:** let a host say that queued work goes on or ended ([d3b5427](https://github.com/middag-io/middag-php-framework/commit/d3b5427c352e608ceafe6aa1b984b5114db99e51))
+* exact totals, our own text for mail errors, and one run at a time for queued recurring commands ([466bfaf](https://github.com/middag-io/middag-php-framework/commit/466bfafecf4d2f0aa9ed87d3f013fa122d527591))
+* **form:** count only the last condition that requires a field ([4eb65a2](https://github.com/middag-io/middag-php-framework/commit/4eb65a26691583b3be49b759b834f2c2c971847d))
+* **persistence:** keep the total of a decimal exact ([7da8845](https://github.com/middag-io/middag-php-framework/commit/7da88451e8be8ca8ed1e6de9a1c0f583e53bf322))
+
+
+### Bug Fixes
+
+* **bus:** end the turn of a queued run only from the queue it went to ([92d5092](https://github.com/middag-io/middag-php-framework/commit/92d50927964bfeee2e5bf2b9ddde4791b6347c2d))
+* **mail:** give an error of sending a text of ours, whatever sends it ([f2635ee](https://github.com/middag-io/middag-php-framework/commit/f2635eead9f66e5ca7f3dae16ff22cea2deaaa19))
+* **mail:** use our own error text in every transport ([06a588a](https://github.com/middag-io/middag-php-framework/commit/06a588a7ae08230460e5f50a3697dac5786d50f8))
+
 ## [2.0.0-rc.45](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.44...v2.0.0-rc.45) (2026-12-30)
 
 
