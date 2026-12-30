@@ -101,12 +101,7 @@ final class InertiaResponseListener
         // the host's URL, not the route's path.
         $response = new Response('', Response::HTTP_CONFLICT, ['X-Inertia-Location' => $request->getSchemeAndHttpHost() . $request->getRequestUri()]);
 
-        // Keep what the rest of the pipeline attached to the original answer:
-        // a session cookie must not be lost to the full page visit.
-        foreach ($original->headers->getCookies() as $cookie) {
-            $response->headers->setCookie($cookie);
-        }
-
+        $this->keepCookies($original, $response);
         $this->varyOnInertia($response);
 
         return $response;
@@ -117,14 +112,14 @@ final class InertiaResponseListener
      */
     private function fullVisit(string $address, Response $redirect): Response
     {
-        $response = new Response('', Response::HTTP_CONFLICT);
-        $response->headers = clone $redirect->headers;
+        $response = new Response('', Response::HTTP_CONFLICT, $redirect->headers->allPreserveCaseWithoutCookies());
 
         foreach (['Location', 'Content-Type', 'Content-Length'] as $name) {
             $response->headers->remove($name);
         }
 
         $response->headers->set('X-Inertia-Location', $address);
+        $this->keepCookies($redirect, $response);
         $this->varyOnInertia($response);
 
         return $response;
@@ -155,6 +150,17 @@ final class InertiaResponseListener
         $host = (string) preg_replace($scheme === 'https' ? '/:443$/D' : '/:80$/D', '', strtolower($match[2]));
 
         return $scheme . '://' . $host === strtolower($request->getSchemeAndHttpHost()) ? null : $address;
+    }
+
+    /**
+     * Keep what the rest of the pipeline attached to the original answer: a
+     * session cookie must not be lost to the full page visit.
+     */
+    private function keepCookies(Response $original, Response $response): void
+    {
+        foreach ($original->headers->getCookies() as $cookie) {
+            $response->headers->setCookie($cookie);
+        }
     }
 
     private function varyOnInertia(Response $response): void
