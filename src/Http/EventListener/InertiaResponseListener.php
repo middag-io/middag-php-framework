@@ -25,6 +25,9 @@ use Symfony\Component\HttpKernel\KernelEvents;
  *
  * {@see self::upgradeRedirect()} (priority 20):
  *
+ * - on an Inertia request, a redirect to another site (another scheme, host or
+ *   port) is a 409 with `X-Inertia-Location`, so the client does a full page
+ *   visit there, with a GET, whatever the status of the redirect was;
  * - on an Inertia request, a 301 or 302 answer to a PUT, PATCH or DELETE is
  *   promoted to 303, so the client follows with a GET; a redirect after a POST
  *   keeps its status;
@@ -51,6 +54,14 @@ final class InertiaResponseListener
         $response = $event->getResponse();
 
         if (!$request->headers->has('X-Inertia')) {
+            return;
+        }
+
+        $elsewhere = $this->addressOfAnotherSite($request, $response);
+
+        if ($elsewhere !== null) {
+            $event->setResponse($this->fullVisit($elsewhere, $response));
+
             return;
         }
 
@@ -90,15 +101,66 @@ final class InertiaResponseListener
         // the host's URL, not the route's path.
         $response = new Response('', Response::HTTP_CONFLICT, ['X-Inertia-Location' => $request->getSchemeAndHttpHost() . $request->getRequestUri()]);
 
-        // Keep what the rest of the pipeline attached to the original answer:
-        // a session cookie must not be lost to the full page visit.
-        foreach ($original->headers->getCookies() as $cookie) {
-            $response->headers->setCookie($cookie);
-        }
-
+        $this->keepCookies($original, $response);
         $this->varyOnInertia($response);
 
         return $response;
+    }
+
+    /**
+     * The redirect, with everything that it carried but the body.
+     */
+    private function fullVisit(string $address, Response $redirect): Response
+    {
+        $response = new Response('', Response::HTTP_CONFLICT, $redirect->headers->allPreserveCaseWithoutCookies());
+
+        foreach (['Location', 'Content-Type', 'Content-Length'] as $name) {
+            $response->headers->remove($name);
+        }
+
+        $response->headers->set('X-Inertia-Location', $address);
+        $this->keepCookies($redirect, $response);
+        $this->varyOnInertia($response);
+
+        return $response;
+    }
+
+    /**
+     * Where a redirect goes, when it is a page of another origin; null for one
+     * of this site and for what is not a redirect. The address is read as a
+     * browser reads it. One that is written in an unusual way counts as of
+     * another site: the full visit gets there too.
+     */
+    private function addressOfAnotherSite(Request $request, Response $response): ?string
+    {
+        // A 201 names what was made, and nobody follows it.
+        if (!$response->isRedirect() || $response->getStatusCode() === Response::HTTP_CREATED) {
+            return null;
+        }
+
+        // A browser takes these away, and reads a backslash as a slash.
+        $address = str_replace(["\t", "\r", "\n"], '', trim((string) $response->headers->get('Location'), "\x00..\x20"));
+
+        // A relative address stays here. One of another scheme, such as `mailto:`, is not a page: it stays a redirect.
+        if (preg_match('~^(?:(https?):|(?=//))/*([^/?#]*)~i', strtr($address, '\\', '/'), $match) !== 1) {
+            return null;
+        }
+
+        $scheme = $match[1] === '' ? $request->getScheme() : strtolower($match[1]);
+        $host = (string) preg_replace($scheme === 'https' ? '/:443$/D' : '/:80$/D', '', strtolower($match[2]));
+
+        return $scheme . '://' . $host === strtolower($request->getSchemeAndHttpHost()) ? null : $address;
+    }
+
+    /**
+     * Keep what the rest of the pipeline attached to the original answer: a
+     * session cookie must not be lost to the full page visit.
+     */
+    private function keepCookies(Response $original, Response $response): void
+    {
+        foreach ($original->headers->getCookies() as $cookie) {
+            $response->headers->setCookie($cookie);
+        }
     }
 
     private function varyOnInertia(Response $response): void

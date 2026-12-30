@@ -127,7 +127,7 @@ handled: Symfony raises `ControllerDoesNotReturnResponseException` (a
 | Priority | Piece | What it does |
 |---|---|---|
 | 64 | `RouteMiddlewareListener::after` | route middleware, second phase, innermost first; runs on error responses too, and the outer middleware get `after()` on a refusal |
-| 20 | `InertiaResponseListener::upgradeRedirect` | 303 for a redirect after `PUT`, `PATCH` or `DELETE` on an Inertia request |
+| 20 | `InertiaResponseListener::upgradeRedirect` | on an Inertia request: 303 for a redirect after `PUT`, `PATCH` or `DELETE`; 409 with `X-Inertia-Location` for a redirect to another site |
 | 0 | `ResponseListener` | `Response::prepare()` |
 | -10 (7.4) | `CacheAttributeListener::onKernelResponse` | `#[Cache]` headers, for a cacheable status only |
 | -15 | `CorsListener::onResponse` | `Access-Control-*` and `Vary: Origin` of the action's `#[Cors]`, on error responses too. A request without an `Origin` header is not a CORS request and gets no CORS header, even from a wildcard policy |

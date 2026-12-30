@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\Inertia;
 
 use Closure;
+use Middag\Framework\Http\EventListener\InertiaResponseListener;
 use Middag\Framework\Http\Routing\RouterUrlResolver;
 use Middag\Ui\Action\ActionTarget;
 use Middag\Ui\Envelope\Contract\ContractEnvelopeInterface;
@@ -227,8 +228,10 @@ final class InertiaAdapter
      * Hard redirect to a location outside the SPA.
      *
      * Returns `409 + X-Inertia-Location` for Inertia clients (triggers full browser load)
-     * or a standard 302 for non-Inertia clients. Use only when the destination is not
-     * an Inertia page; for internal redirects after POST/PUT/DELETE use `redirect()`.
+     * or a standard 302 for non-Inertia clients. Use only when the destination is a page
+     * of this site that is not an Inertia page: a plain redirect to another site is already a
+     * full page visit ({@see InertiaResponseListener}). For internal redirects after
+     * POST/PUT/DELETE use `redirect()`.
      *
      * The request is the one given, else the one the kernel is dispatching
      * ({@see InertiaFactory::currentRequest()}); outside a dispatch the visit

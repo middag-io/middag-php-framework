@@ -9,6 +9,19 @@ supported releases.
 A release candidate has no support promise. This section says what a project
 that already runs one has to look at.
 
+### To 2.0.0-rc.47
+
+**A redirect to another site is a full page visit.** On an Inertia visit, a redirect to
+another scheme, host or port answers 409 with `X-Inertia-Location`, and the browser opens
+the page there with a GET. Before, only `InertiaAdapter::location()` did it, and a common
+`redirect()` to a payment page did not arrive. The cookies and the other headers of the
+redirect stay. A redirect inside the site, and a request that is not an
+Inertia visit, do not change.
+
+What to do: nothing in most applications. A test that expects 302 or 303 there expects 409
+now. `InertiaAdapter::location()` is still the one for a page of this site that is not an
+Inertia page.
+
 ### To 2.0.0-rc.46
 
 **`sum()` and `avg()` of the query builder may give a text.** A `decimal` total came as a

@@ -22,6 +22,7 @@ use Middag\Framework\Tests\Http\EventListener\Support\KernelBuilder;
 use Middag\Framework\Tests\Http\Inertia\Support\HostRoutedRequest;
 use Middag\Ui\Envelope\Contract\ContractEnvelopeInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Cookie;
@@ -252,6 +253,177 @@ final class InertiaProtocolConformanceTest extends TestCase
         self::assertSame(307, $this->handle('PUT', 307, ['HTTP_X_INERTIA' => 'true'], static fn (): Response => new RedirectResponse('/users', 307))->getStatusCode());
     }
 
+    /** Spec "External redirects": a redirect to another site is a 409 with `X-Inertia-Location`, whatever the method and the status. */
+    #[Test]
+    #[DataProvider('visitsAndRedirects')]
+    public function aRedirectToAnotherSiteIsAFullPageVisit(string $method, int $status): void
+    {
+        $response = $this->handle($method, $status, ['HTTP_X_INERTIA' => 'true'], static fn (): Response => new RedirectResponse('https://pay.example/checkout?order=7#card', $status));
+
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame('https://pay.example/checkout?order=7#card', $response->headers->get('X-Inertia-Location'));
+        self::assertFalse($response->headers->has('Location'));
+        self::assertContains('X-Inertia', $response->getVary());
+        self::assertSame('', $response->getContent());
+    }
+
+    /**
+     * @return iterable<string, array{string, int}>
+     */
+    public static function visitsAndRedirects(): iterable
+    {
+        foreach (['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as $method) {
+            foreach ([301, 302, 303, 307, 308] as $status) {
+                yield "{$method}, {$status}" => [$method, $status];
+            }
+        }
+    }
+
+    /** The address is read as a browser reads it. */
+    #[Test]
+    #[DataProvider('addressesOfAnotherSite')]
+    public function anotherSiteIsAnotherSchemeHostOrPort(string $address, string $site = 'http://localhost'): void
+    {
+        $response = $this->redirectFrom($site, $address, ['HTTP_X_INERTIA' => 'true']);
+
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame(trim(str_replace("\t", '', $address)), $response->headers->get('X-Inertia-Location'));
+    }
+
+    /**
+     * @return iterable<string, array{0: string, 1?: string}>
+     */
+    public static function addressesOfAnotherSite(): iterable
+    {
+        yield 'another host' => ['http://pay.example/checkout'];
+
+        yield 'a host below this one' => ['http://pay.localhost/checkout'];
+
+        yield 'another scheme' => ['https://localhost/users'];
+
+        yield 'another port' => ['http://localhost:8080/users'];
+
+        yield 'the port of the other scheme' => ['https://localhost:80/users', 'https://localhost'];
+
+        yield 'no port, from a site that has one' => ['http://localhost/users', 'http://localhost:8080'];
+
+        yield 'no scheme' => ['//pay.example/checkout'];
+
+        yield 'no scheme, another port' => ['//localhost:8080/users'];
+
+        yield 'one slash too many' => ['///pay.example/checkout'];
+
+        yield 'backslashes' => ['\\\pay.example/checkout'];
+
+        yield 'a slash and a backslash' => ['/\pay.example/checkout'];
+
+        yield 'a tab between the slashes' => ["/\t/pay.example/checkout"];
+
+        yield 'a space before' => [' //pay.example/checkout'];
+
+        yield 'capital letters' => ['HTTPS://PAY.example/checkout'];
+
+        yield 'this host as the name of a user' => ['http://localhost@pay.example/checkout'];
+
+        yield 'no path' => ['http://pay.example?back=http://localhost/users'];
+    }
+
+    #[Test]
+    #[DataProvider('addressesOfThisSite')]
+    public function aRedirectInsideTheSiteStaysAsItWas(string $address, string $site = 'http://localhost'): void
+    {
+        $response = $this->redirectFrom($site, $address, ['HTTP_X_INERTIA' => 'true']);
+
+        self::assertSame(302, $response->getStatusCode());
+        self::assertSame($address, $response->headers->get('Location'));
+        self::assertFalse($response->headers->has('X-Inertia-Location'));
+    }
+
+    /**
+     * @return iterable<string, array{0: string, 1?: string}>
+     */
+    public static function addressesOfThisSite(): iterable
+    {
+        yield 'a path' => ['/users/7'];
+
+        yield 'a relative address' => ['7/edit'];
+
+        yield 'a query' => ['?page=2'];
+
+        yield 'an address in the query' => ['/users?next=//pay.example/checkout'];
+
+        yield 'the whole address' => ['http://localhost/users'];
+
+        yield 'the port that the scheme has' => ['http://localhost:80/users'];
+
+        yield 'the port that https has' => ['https://localhost:443/users', 'https://localhost'];
+
+        yield 'a port of its own' => ['http://localhost:8080/users', 'http://localhost:8080'];
+
+        yield 'no scheme' => ['//localhost/users'];
+
+        yield 'capital letters' => ['HTTP://LocalHost/users'];
+
+        yield 'no path' => ['http://localhost?page=2'];
+
+        yield 'what is not a page' => ['mailto:jane@example.org'];
+
+        yield 'code' => ['javascript:alert(1)'];
+
+        yield 'code with a tab' => ["java\tscript:alert(1)"];
+    }
+
+    /** Outside an Inertia visit the browser follows the redirect by itself. */
+    #[Test]
+    public function aPlainRequestIsRedirectedToAnotherSite(): void
+    {
+        foreach (['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as $method) {
+            $response = $this->handle($method, 302, [], static fn (): Response => new RedirectResponse('https://pay.example/checkout', 302));
+
+            self::assertSame(302, $response->getStatusCode(), $method);
+            self::assertSame('https://pay.example/checkout', $response->headers->get('Location'), $method);
+            self::assertFalse($response->headers->has('X-Inertia-Location'), $method);
+        }
+    }
+
+    /** What was made is not a redirect, and its address may be of another site. */
+    #[Test]
+    public function theAddressOfWhatWasMadeStays(): void
+    {
+        $response = $this->handle('POST', 201, ['HTTP_X_INERTIA' => 'true'], static fn (): Response => new Response('', 201, ['Location' => 'https://files.example/7']));
+
+        self::assertSame(201, $response->getStatusCode());
+        self::assertSame('https://files.example/7', $response->headers->get('Location'));
+    }
+
+    #[Test]
+    public function theFullPageVisitKeepsWhatTheRedirectCarried(): void
+    {
+        $redirect = static function (): Response {
+            $response = new RedirectResponse('https://login.example/out', 302, ['Clear-Site-Data' => '"cache"', 'Vary' => 'Accept-Language']);
+            $response->headers->setCookie(Cookie::create('sid', 'abc'));
+            $response->headers->clearCookie('remember');
+
+            return $response;
+        };
+
+        $response = $this->handle('POST', 302, ['HTTP_X_INERTIA' => 'true'], $redirect);
+
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame(['sid', 'remember'], array_map(static fn (Cookie $cookie): string => $cookie->getName(), $response->headers->getCookies()));
+        self::assertSame('"cache"', $response->headers->get('Clear-Site-Data'));
+        self::assertSame(['Accept-Language', 'X-Inertia'], $response->getVary());
+    }
+
+    /** The action already ran, so a page of an older build does not make it run again. */
+    #[Test]
+    public function anOlderPageGoesStraightToTheOtherSite(): void
+    {
+        $response = $this->handle('GET', 302, ['HTTP_X_INERTIA' => 'true', 'HTTP_X_INERTIA_VERSION' => 'old'], static fn (): Response => new RedirectResponse('https://pay.example/checkout'));
+
+        self::assertSame('https://pay.example/checkout', $response->headers->get('X-Inertia-Location'));
+    }
+
     /** Spec "Inertia responses" (caching): every response varies on `X-Inertia`, existing entries kept. */
     #[Test]
     public function everyResponseVariesOnInertiaAndKeepsItsOwnVary(): void
@@ -308,6 +480,22 @@ final class InertiaProtocolConformanceTest extends TestCase
         $request = Request::create('/users', 'GET', server: $server);
 
         return (new InertiaResponse($component, $props, $request))->toResponse();
+    }
+
+    /**
+     * @param array<string, string> $server
+     */
+    private function redirectFrom(string $site, string $address, array $server): Response
+    {
+        $builder = (new KernelBuilder())->route('users', '/users', static function () use ($address): Response {
+            $response = new Response('', 302);
+            $response->headers->set('Location', $address);
+
+            return $response;
+        });
+        $builder->dispatcher->addListener(KernelEvents::RESPONSE, (new InertiaResponseListener())->upgradeRedirect(...), 20);
+
+        return $builder->build()->handle(Request::create($site . '/users', 'POST', server: $server), HttpKernelInterface::MAIN_REQUEST, true);
     }
 
     /**
