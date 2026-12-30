@@ -22,7 +22,8 @@ use SplFileInfo;
  * A default in `src/` carries only a name on the closed list of FW-015: no
  * string literal names the framework outside it. The list holds the reserved
  * internal prefixes and container namespace, and the framework protocol names
- * (the problem type prefix and the `middag:*` console namespace).
+ * (the problem type prefix, the `middag:*` console namespace and the header
+ * `X-Middag-Accepted`).
  *
  * The literals in {@see self::PENDING} are not on the list and are not
  * accepted: FW-015 records them as open, or as the fallback of a container
@@ -44,6 +45,7 @@ final class NoComponentIdentityDefaultTest extends TestCase
         'user-context middleware id' => '/middag_user_context/',
         'environment variable' => '/MIDDAG_ENV/',
         'problem type prefix (framework protocol, not component identity)' => '/urn:middag:error:/',
+        'answer to the client of a full page visit (framework protocol, not component identity)' => '/^X-Middag-Accepted$/',
         'console command namespace (framework protocol, not component identity)' => '/^middag:[a-z-]+:[a-z-]+$/',
     ];
 
@@ -83,7 +85,7 @@ final class NoComponentIdentityDefaultTest extends TestCase
     #[Test]
     public function theClosedListAcceptsTheFrameworkProtocolNames(): void
     {
-        foreach (['urn:middag:error:', 'middag:routes:access', 'middag:rate-limiter:prune', '_middag_csrf', 'middag.form_renderer', 'MIDDAG_ENV'] as $name) {
+        foreach (['urn:middag:error:', 'middag:routes:access', 'middag:rate-limiter:prune', '_middag_csrf', 'middag.form_renderer', 'MIDDAG_ENV', 'X-Middag-Accepted'] as $name) {
             self::assertFalse($this->outsideTheList($name), $name);
         }
 

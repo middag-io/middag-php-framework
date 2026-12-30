@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Form\Renderer;
 
 use LogicException;
+use Middag\Framework\Form\AbstractForm;
 use Middag\Framework\Form\Schema\SchemaFields;
 use Middag\Ui\Block\Contract\LayoutElementInterface;
 use Middag\Ui\Block\Section;
@@ -41,7 +42,11 @@ use SplFileInfo;
  *
  * Produces RendererOutput::props() with shape:
  *   { schema: list<FormSchemaNodeInterface>, values: {...}, errors: {...}, meta: {} }
- * where `values` merges field defaults (so a fresh form renders its defaults)
+ * `meta` has `clearsHiddenFields: true` when the form erases what a hidden field holds,
+ * and nothing when it does not. Whoever gives the props to `BlockBuilder::formPanel()`
+ * one by one passes `meta` in its `$data`.
+ *
+ * `values` merges field defaults (so a fresh form renders its defaults)
  * under any submitted/hydrated state. A password field has no value there, submitted
  * or default: it comes back empty, as a password input of a browser does.
  *
@@ -76,7 +81,8 @@ final readonly class InertiaRenderer implements FormRendererInterface
                 static fn (mixed $value): bool => !$value instanceof SplFileInfo,
             ),
             'errors' => $state->errors(),
-            'meta' => [],
+            // An object also when it is empty, as the contract of the block says.
+            'meta' => (object) ($form instanceof AbstractForm && $form->erasesHiddenFields() ? ['clearsHiddenFields' => true] : []),
         ];
 
         return RendererOutput::props(RenderTarget::Props, $props);

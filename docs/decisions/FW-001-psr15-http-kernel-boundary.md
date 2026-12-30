@@ -76,6 +76,7 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 | `kernel.request` | 100 | `LocaleListener::setDefaultLocale` | Symfony's, default locale on the request and the router context |
 | `kernel.request` | 32 | `RouterListener` | match, `_route`, `_controller`, 404, 405 with `Allow` |
 | `kernel.request` | 16 | `LocaleListener::onKernelRequest` | Symfony's, after the router so `_locale` is known |
+| `kernel.controller` | 20000 | `Middag\Framework\Http\EventListener\InertiaResponseListener::keepAction` | notes the action that the route has, on an Inertia visit that writes, before the gate or anybody else changes it |
 | `kernel.controller` | 128 | `RouteAccessListener` (FW-020) | the gate: login, capability, CSRF |
 | `kernel.controller` | 127 | `ActingUser` (FW-015, amendment of 2026-12-28) | tells the log who acts, when the framework owns the session |
 | `kernel.controller` | 118 | `CsrfTokenShareListener` (FW-021, FW-025) | shares the token after the gate accepted |
@@ -88,10 +89,11 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 | `kernel.controller_arguments` | 0 in 7.4, -10100 in 8.1 | `RequestPayloadValueResolver` | deserializes and validates `#[Map*]` (FW-019) |
 | `kernel.view` | 8 | `Middag\Framework\Http\Inertia\InertiaRequestListener::onView` (FW-016) | builds the Inertia page from an `InertiaResponse`, only for the request this kernel's listener recorded at 384; any other request throws `LogicException` |
 | `kernel.view` | 0 | `Middag\Framework\Http\EventListener\ControllerResultListener` | array, `JsonSerializable` and plain objects become JSON; a PSR-7 response becomes the response, with its status |
+| `kernel.response` | 20000 | `Middag\Framework\Http\EventListener\InertiaResponseListener::keepAnswer` | notes what the action answered |
 | `kernel.response` | 10000 (8.x) | `ControllerAttributesListener::afterController` | dispatches the attribute events in reverse order; `#[Cache]` applies its headers here |
 | `kernel.response` | 1024, -256 | `Middag\Framework\Http\EventListener\RequestIdListener::answer`, `::answerAgain` (amendment of 2026-12-28) | `X-Request-Id` in the answer of the main request, errors included; the second one only when a step in between replaced the answer |
 | `kernel.response` | 64 | `RouteMiddlewareListener::after` | route middleware, second phase |
-| `kernel.response` | 20 | `Middag\Framework\Http\EventListener\InertiaResponseListener::upgradeRedirect` | 303 for redirects after PUT, PATCH or DELETE on Inertia requests; a POST redirect keeps its status |
+| `kernel.response` | 20 | `Middag\Framework\Http\EventListener\InertiaResponseListener::upgradeRedirect` | 303 for redirects after PUT, PATCH or DELETE on Inertia requests; a POST redirect keeps its status; `X-Middag-Accepted` in a full page visit that the action answered |
 | `kernel.response` | 0 | `ResponseListener` | `Response::prepare()` |
 | `kernel.response` | -10 (7.4 `#[Cache]`) | `CacheAttributeListener::onKernelResponse` | cache headers |
 | `kernel.response` | -15 | `CorsListener::onResponse` | CORS headers and `Vary: Origin`, error responses included; below the 7.4 cache listener, see the note under the table |
@@ -101,6 +103,8 @@ Listeners that are not Symfony's carry framework names. A higher number runs fir
 | `kernel.response` | -200 | `Middag\Framework\Http\EventListener\SecurityHeadersListener` (FW-025) | fixed headers on every response |
 | `kernel.response` | -1000 | session Cache-Control listener (FW-021) | private on a response that used the session |
 | `kernel.response` | -1001 | `SaveSessionListener` (FW-021) | saves the session, standalone composition only |
+| `kernel.response` | -20000 | `Middag\Framework\Http\EventListener\InertiaResponseListener::keepAccepted` | takes `X-Middag-Accepted` away when the address is no longer the one that the action answered |
+| `kernel.exception` | 20000 | `Middag\Framework\Http\EventListener\InertiaResponseListener::actionFailed` | the answer is not of the action |
 | `kernel.exception` | 66 | `UnmatchedAddressListener` | take the address out of the 404 and the 405 of the router, before the log |
 | `kernel.exception` | 64 | `WrappedExceptionUnwrapListener` (FW-010) | unwrap Messenger wrappers |
 | `kernel.exception` | 62 | `ValidationFailedListener` (FW-019) | turn a failed `#[Map*]` into the validation answer, after the unwrap and above `ErrorListener` |
@@ -338,6 +342,7 @@ Versions checked: Symfony 7.4 (`http-kernel` v7.4.25, `http-foundation` v7.4.25,
 | The framework does not use `framework-bundle`. | It copies the bundle's service wiring (`HttpKernelFactory`) and keeps the ids, tags and priorities. Hosts do not run a Symfony application kernel. |
 | Reserved priority range on `kernel.controller`. | The gate and the route middleware must not be reordered by an adapter listener. FW-020 fixes the gate at 128; this record fixes the middleware at 64. Symfony allows any priority. The pass is a compile-time guard of the order, and a listener added at runtime escapes it. |
 | `kernel.controller_arguments` has no framework listener, and `#[Cache]` outranks payload validation in both versions. | A 304 must not be replaced by a validation error. This is the order Symfony's own priorities give. |
+| `kernel.controller_arguments` | -20000 | `Middag\Framework\Http\EventListener\InertiaResponseListener::actionRuns` | the action is still that one, so it runs next |
 
 ## Tests that prove it
 

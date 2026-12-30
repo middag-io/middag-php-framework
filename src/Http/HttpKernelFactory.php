@@ -706,7 +706,9 @@ final readonly class HttpKernelFactory
         ]);
         self::listener($container, 'middag.listener.controller_lifecycle', ControllerLifecycleListener::class);
         self::listener($container, 'middag.listener.controller_result', ControllerResultListener::class);
-        self::listener($container, 'middag.listener.inertia_response', InertiaResponseListener::class);
+        self::listener($container, 'middag.listener.inertia_response', InertiaResponseListener::class, [
+            '%' . self::ERRORS_KEY_PARAMETER . '%',
+        ]);
         self::listener($container, self::INERTIA_REQUEST_LISTENER_ID, InertiaRequestListener::class, [
             new Reference(self::REQUEST_STACK_ID),
             new Reference(InertiaConfiguration::class, ContainerBuilder::NULL_ON_INVALID_REFERENCE),

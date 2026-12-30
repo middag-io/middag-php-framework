@@ -13,10 +13,13 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Form\Renderer;
 
 use LogicException;
+use Middag\Framework\Form\AbstractForm;
+use Middag\Framework\Form\Contract\FormValidatorInterface;
 use Middag\Framework\Form\Field\TextField;
 use Middag\Framework\Form\FieldFactory;
 use Middag\Framework\Form\Renderer\InertiaFieldMapper;
 use Middag\Framework\Form\Renderer\InertiaRenderer;
+use Middag\Ui\Block\BlockBuilder;
 use Middag\Ui\Block\Contract\LayoutElementInterface;
 use Middag\Ui\Block\Section;
 use Middag\Ui\Form\FieldMessage;
@@ -27,6 +30,7 @@ use Middag\Ui\Shared\ValueObject\RendererOutput;
 use Middag\Ui\Shared\ValueObject\Translatable;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -107,7 +111,35 @@ final class InertiaRendererTest extends TestCase
 
         self::assertSame(['title' => 'Hi'], $output->props['values']);
         self::assertSame(['title' => 'bad'], $output->props['errors']);
-        self::assertSame([], $output->props['meta']);
+        self::assertSame('{}', json_encode($output->props['meta'], JSON_THROW_ON_ERROR));
+    }
+
+    /** The page warns that a hidden value will be erased only in a form that erases it. */
+    #[Test]
+    #[TestWith([true, '{"clearsHiddenFields":true}'])]
+    #[TestWith([false, '{}'])]
+    public function thePageKnowsWhetherSavingErasesTheHiddenFields(bool $clears, string $meta): void
+    {
+        $form = new class(self::createStub(FormValidatorInterface::class), $clears) extends AbstractForm {
+            public function __construct(FormValidatorInterface $validator, private readonly bool $clears)
+            {
+                parent::__construct($validator);
+            }
+
+            public function schema(): array
+            {
+                return [(new TextField('title'))->label('Title')];
+            }
+
+            protected function clearsHiddenFields(): bool
+            {
+                return $this->clears;
+            }
+        };
+        $props = (new InertiaRenderer(new InertiaFieldMapper()))->render($form)->props;
+        $block = BlockBuilder::formPanel('form', '/save', 'POST', $props['schema'], $props['values'], data: ['errors' => $props['errors'], 'meta' => $props['meta']]);
+
+        self::assertStringContainsString('"meta":' . $meta, json_encode($block, JSON_THROW_ON_ERROR));
     }
 
     #[Test]

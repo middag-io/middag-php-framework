@@ -9,6 +9,32 @@ supported releases.
 A release candidate has no support promise. This section says what a project
 that already runs one has to look at.
 
+### To 2.0.0-rc.48
+
+**A full page visit says when the action accepted what was sent.** On an Inertia visit with
+POST, PUT, PATCH or DELETE, the 409 with `X-Inertia-Location` that the action answered
+carries `X-Middag-Accepted: 1`, so the client leaves the page without asking about what was
+typed. It does so for a redirect to another site and for `InertiaAdapter::location()`. The
+answer of the access check, of a route middleware or of an exception does not carry it, nor
+does one that keeps validation errors for the next page. Without the header the client asks,
+as before.
+
+What to do: nothing in most applications. The library sees only the validation errors that
+`redirectBack()` and the validation keep. An action that saved nothing and still sends the
+person to another page sets `X-Middag-Accepted: 0` in its answer, and the library leaves it
+as it is. That is an action that refuses with only an error message (`flash()`), that keeps
+its field errors in a session key of its own, or that closes the session before it answers.
+
+**The page knows when a form erases its hidden fields.** With `clearsHiddenFields()`, the
+`meta` that the form renderer gives has `clearsHiddenFields: true`, and the page can say so
+before the person saves. `props['meta']` is an object now, also when it is empty; it was an
+empty array, which reached the page as a list.
+
+What to do: a page that gives the props to `BlockBuilder::formPanel()` one by one passes
+`meta` in `$data`, with `errors`. **This breaks code that treats `props['meta']` as an
+array:** `$meta + [...]`, `array_merge($meta, ...)` and `$meta['x'] = ...` are now a fatal
+error. Cast it first: `(array) $form['meta'] + [...]`.
+
 ### To 2.0.0-rc.47
 
 **A redirect to another site is a full page visit.** On an Inertia visit, a redirect to

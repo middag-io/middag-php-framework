@@ -81,6 +81,7 @@ resolver and stays a 500.
 
 | Priority | Piece | What it does |
 |---|---|---|
+| 20000 | `InertiaResponseListener::keepAction` | notes the action that the route has, on an Inertia visit that writes, before the gate or anybody else changes it |
 | 128 | `RouteAccessListener` | the access gate. It reads the requirements of whatever handler the route resolved (a controller action, an invokable, a closure) with `AccessRequirementReader` and asks `AccessGate::decide()`, which checks login, then capability, then CSRF; the first check that fails ends the decision. A route without `#[Auth]` requires login when an authenticator is bound and is public otherwise; `#[Auth(login: false)]` makes a route public. An Inertia visit that needs login gets a 409 with `X-Inertia-Location`, a client that expects JSON gets a 401 with `WWW-Authenticate`, a browser gets a 303 to the login URL (under the request's base path) and the requested page is saved in the session when the request carries one (a request built from PSR-7 has none yet); `#[Auth]` with no authenticator bound is a 401 for every client, never a redirect. A refused capability is a 403 (`forbidden`); a missing or throwing checker is a 403 too. The CSRF step runs when an authenticator or a session is bound and the route did not opt out with `#[Csrf(disabled: true)]`: a safe method passes, any other method needs a valid token and a request that does not come from another origin, or the answer is a 403 with the code `csrf_token_mismatch` (a missing verifier next to an authenticator refuses every unsafe method). Every refusal goes through `RefuseController`, so the action's arguments are never resolved and later listeners do not run. The controller and the services it injects are built before the gate decides, so a constructor must do no work with effects; the gate applies to sub-requests too. The listener receives its ports by constructor and never reads the container |
 | 127 | `ActingUser` | what the log says about who acts: the gate accepted this person. Nothing where the host owns the session |
 | 118 | `CsrfTokenShareListener` | main request, after the gate accepted it: asks the verifier for the token of the route's id, shares it as the Inertia prop `csrfToken` and puts it in the request attribute `_middag_csrf_token`. A route that opted out with `#[Csrf(disabled: true)]` never gets a token and never opens the session through CSRF. It decides nothing |
@@ -110,6 +111,7 @@ parsed its body or coerced a route value.
 |---|---|---|
 | 10 (7.4) | `CacheAttributeListener::onKernelControllerArguments` | a matching `If-None-Match` or `If-Modified-Since` answers 304 before the payload is validated |
 | 0 (7.4), -10100 (8.1) | `RequestPayloadValueResolver` | deserializes and validates `#[Map*]`; a failure is an `HttpException` 422 for `kernel.exception` |
+| -20000 | `InertiaResponseListener::actionRuns` | the action is still that one, so it runs next |
 
 On 8.x `ControllerAttributesListener` dispatches the attribute events here and
 `#[Cache]` computes its 304 there.
@@ -126,8 +128,9 @@ handled: Symfony raises `ControllerDoesNotReturnResponseException` (a
 
 | Priority | Piece | What it does |
 |---|---|---|
+| 20000 | `InertiaResponseListener::keepAnswer` | notes what the action answered |
 | 64 | `RouteMiddlewareListener::after` | route middleware, second phase, innermost first; runs on error responses too, and the outer middleware get `after()` on a refusal |
-| 20 | `InertiaResponseListener::upgradeRedirect` | on an Inertia request: 303 for a redirect after `PUT`, `PATCH` or `DELETE`; 409 with `X-Inertia-Location` for a redirect to another site |
+| 20 | `InertiaResponseListener::upgradeRedirect` | on an Inertia request: 303 for a redirect after `PUT`, `PATCH` or `DELETE`; 409 with `X-Inertia-Location` for a redirect to another site; `X-Middag-Accepted: 1` in a 409 that the action answered, after a method that writes and with no validation errors kept |
 | 0 | `ResponseListener` | `Response::prepare()` |
 | -10 (7.4) | `CacheAttributeListener::onKernelResponse` | `#[Cache]` headers, for a cacheable status only |
 | -15 | `CorsListener::onResponse` | `Access-Control-*` and `Vary: Origin` of the action's `#[Cors]`, on error responses too. A request without an `Origin` header is not a CORS request and gets no CORS header, even from a wildcard policy |
@@ -136,6 +139,7 @@ handled: Symfony raises `ControllerDoesNotReturnResponseException` (a
 | -128 | `ErrorListener::removeCspHeader` | Symfony's: drops the CSP header of the debug error page |
 | -1000 | `SessionCacheControlListener` | main request: a response that used the session, or that carries `_middag_csrf_token`, becomes `private, must-revalidate, max-age=0` with an `Expires` of now, unless the route set Symfony's no-auto-cache-control header (always removed). Registered for every target |
 | -1001 | `SaveSessionListener` | main request, standalone target only: saves the session when it was started, after every other response listener. A host owns the write and the close and does not register it |
+| -20000 | `InertiaResponseListener::keepAccepted` | takes `X-Middag-Accepted` away when the address is no longer the one that the action answered |
 
 The CORS and Inertia `Vary` headers are added below Symfony 7.4's cache listener
 on purpose: that listener skips the `vary` of `#[Cache]` when a `Vary` header
@@ -160,6 +164,7 @@ metadata of the controller that was running.
 
 | Priority | Piece | What it does |
 |---|---|---|
+| 20000 | `InertiaResponseListener::actionFailed` | the answer that comes is not of the action |
 | 66 | `UnmatchedAddressListener` | takes the address out of the 404 and the 405 of the router, before the log |
 | 64 | `WrappedExceptionUnwrapListener` | unwraps a Messenger wrapper to the exception that carries the highest status |
 | 62 | `ValidationFailedListener` | turns the 422 of a failed `#[Map*]` into the validation answer; any other status passes through |

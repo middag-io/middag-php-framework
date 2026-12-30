@@ -13,11 +13,17 @@ declare(strict_types=1);
 namespace Middag\Framework\Http\EventListener;
 
 use Middag\Framework\Http\Inertia\InertiaVersionManager;
+use Middag\Framework\Http\Session\FlashedErrors;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\Session\SessionInterface;
+use Symfony\Component\HttpKernel\Event\ControllerArgumentsEvent;
+use Symfony\Component\HttpKernel\Event\ControllerEvent;
+use Symfony\Component\HttpKernel\Event\ExceptionEvent;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
+use WeakMap;
 
 /**
  * The server side of the Inertia protocol that depends on the dispatched
@@ -43,10 +49,92 @@ use Symfony\Component\HttpKernel\KernelEvents;
  *
  * Both read the request from the event, never from the PHP globals.
  *
+ * A 409 with `X-Inertia-Location` also says {@see self::ACCEPTED} when the action
+ * itself answered a visit that writes: what the person sent was taken, and the
+ * browser may leave the page without asking. A refusal (access, CSRF, route
+ * middleware), an exception, a new version and an answer that keeps validation
+ * errors for the next page never say it, nor does one that somebody changed after
+ * the action. An action that refuses by itself, with a redirect, sets the header to `0`.
+ *
  * @api
  */
 final class InertiaResponseListener
 {
+    /** `1` in a full page visit that the action answered after it took what was sent. */
+    public const string ACCEPTED = 'X-Middag-Accepted';
+
+    /** Before and after every other listener, the ones of Symfony 8 at 10000 and -10100 included. */
+    private const int FIRST = 20_000;
+
+    private const int LAST = -20_000;
+
+    /** @var WeakMap<Request, callable> the action that the route of a visit that writes has, before anybody changes it, the access gate included */
+    private WeakMap $actions;
+
+    /** @var WeakMap<Request, true> the ones whose action is what runs next */
+    private WeakMap $running;
+
+    /** @var WeakMap<Request, array{Response, ?string}> what the action answered, and where it goes */
+    private WeakMap $answers;
+
+    /** @var WeakMap<Request, ?string> where the answers that say {@see self::ACCEPTED} by this listener go */
+    private WeakMap $accepted;
+
+    public function __construct(private readonly string $errorsKey = FlashedErrors::DEFAULT_KEY)
+    {
+        $this->actions = new WeakMap();
+        $this->running = new WeakMap();
+        $this->answers = new WeakMap();
+        $this->accepted = new WeakMap();
+    }
+
+    #[AsEventListener(event: KernelEvents::CONTROLLER, method: 'keepAction', priority: self::FIRST)]
+    public function keepAction(ControllerEvent $event): void
+    {
+        $request = $event->getRequest();
+
+        if ($event->isMainRequest() && $request->headers->has('X-Inertia') && in_array($request->getMethod(), ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
+            $this->actions[$request] = $event->getController();
+        }
+    }
+
+    #[AsEventListener(event: KernelEvents::CONTROLLER_ARGUMENTS, method: 'actionRuns', priority: self::LAST)]
+    public function actionRuns(ControllerArgumentsEvent $event): void
+    {
+        $request = $event->getRequest();
+
+        if (($this->actions[$request] ?? null) === $event->getController()) {
+            $this->running[$request] = true;
+        }
+
+        unset($this->actions[$request]);
+    }
+
+    #[AsEventListener(event: KernelEvents::EXCEPTION, method: 'actionFailed', priority: self::FIRST)]
+    public function actionFailed(ExceptionEvent $event): void
+    {
+        $request = $event->getRequest();
+        unset($this->actions[$request], $this->running[$request], $this->answers[$request]);
+    }
+
+    #[AsEventListener(event: KernelEvents::RESPONSE, method: 'keepAnswer', priority: self::FIRST)]
+    public function keepAnswer(ResponseEvent $event): void
+    {
+        $request = $event->getRequest();
+
+        if (!$event->isMainRequest()) {
+            // The action asked another one, whose answer may be a refusal that it hands on.
+            $this->running = new WeakMap();
+
+            return;
+        }
+
+        if (isset($this->running[$request])) {
+            $this->answers[$request] = [$event->getResponse(), self::addressOf($event->getResponse())];
+            unset($this->running[$request]);
+        }
+    }
+
     #[AsEventListener(event: KernelEvents::RESPONSE, method: 'upgradeRedirect', priority: 20)]
     public function upgradeRedirect(ResponseEvent $event): void
     {
@@ -57,17 +145,24 @@ final class InertiaResponseListener
             return;
         }
 
+        $accepted = $this->isAccepted($request, $response);
         $elsewhere = $this->addressOfAnotherSite($request, $response);
 
         if ($elsewhere !== null) {
-            $event->setResponse($this->fullVisit($elsewhere, $response));
+            $response = $this->fullVisit($elsewhere, $response);
+            $event->setResponse($response);
+        }
+
+        if ($response->headers->has('X-Inertia-Location')) {
+            if ($accepted && !$response->headers->has(self::ACCEPTED)) {
+                $response->headers->set(self::ACCEPTED, '1');
+                $this->accepted[$request] = self::addressOf($response);
+            }
 
             return;
         }
 
-        // A response that already names its own location (a hard redirect to
-        // login) keeps it: the client does the full visit either way.
-        if (!$response->headers->has('X-Inertia-Location') && $this->versionMismatch($request)) {
+        if ($this->versionMismatch($request)) {
             $event->setResponse($this->locationResponse($request, $response));
 
             return;
@@ -85,6 +180,46 @@ final class InertiaResponseListener
     public function addVary(ResponseEvent $event): void
     {
         $this->varyOnInertia($event->getResponse());
+    }
+
+    /** Somebody sent the person to another place after all: that is not what the action answered. */
+    #[AsEventListener(event: KernelEvents::RESPONSE, method: 'keepAccepted', priority: self::LAST)]
+    public function keepAccepted(ResponseEvent $event): void
+    {
+        $request = $event->getRequest();
+
+        if (isset($this->accepted[$request]) && $this->accepted[$request] !== self::addressOf($event->getResponse())) {
+            $event->getResponse()->headers->remove(self::ACCEPTED);
+        }
+
+        unset($this->accepted[$request]);
+    }
+
+    /**
+     * Whether the action took what a visit sent, and this is still its answer.
+     */
+    private function isAccepted(Request $request, Response $response): bool
+    {
+        $answer = $this->answers[$request] ?? null;
+        unset($this->answers[$request]);
+
+        return $answer === [$response, self::addressOf($response)] && !$this->keepsErrors($request);
+    }
+
+    /**
+     * The errors that the next page shows. The ones of the page before were read when
+     * this request began, so what is there now is of this one.
+     */
+    private function keepsErrors(Request $request): bool
+    {
+        $session = $request->hasSession() ? $request->getSession() : null;
+
+        return $session instanceof SessionInterface && $session->isStarted() && $session->has($this->errorsKey);
+    }
+
+    private static function addressOf(Response $response): ?string
+    {
+        return $response->headers->get('X-Inertia-Location') ?? $response->headers->get('Location');
     }
 
     private function versionMismatch(Request $request): bool
