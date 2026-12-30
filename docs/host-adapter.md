@@ -133,11 +133,14 @@ A host with its own privacy tool stays in command. The adapter connects the plac
 |---|---|
 | `names()` | One entry of the host's tool for each place. No place is built. |
 | `exportFrom($place, $person)` | The items of one place, read as you ask for them. For a host that works in pages, skip the items of the earlier pages and stop at the end of yours: the order does not change. |
+| `exportPart($place, $person, $after)`, `erasePart($place, $person, $after)` | One part, for a tool that runs inside web requests. Ask again with the `next` of the answer until it is null. A part with no item may not be the last one. |
 | `eraseFrom($place, $person)` | The answer of one place: what was erased, made anonymous, detached and kept, with the code of each reason, and what is gone by itself, with the days. |
 
 - `$person` is the id of the account in the host. A tool that gives an e-mail finds the account first.
 - A place that fails throws `PlaceFailedException`, with the name of the place and the class of the failure. Tell the host that the request failed, and never that it is done.
 - The host, or the adapter, checks the permission. `PersonalData` checks nothing.
+
+The messages that failed are a place of the adapter, because they are in the tables of the host. Implement `Privacy\Contract\StoredMessagesInterface`, which gives each message with its envelope, its time and how to remove it, and declare it before the container compiles with `StoredMessagesPlace::register($container, new Reference(YourMessages::class))`. **Read what is still in the queue first and what failed last**: a message that fails for good meanwhile would be in neither in the other order. `messages($after)` goes on after the message with that id. Read the table in pages by the id, also the rows that wait for their time, open each one with the serializer of its transport, and take none from a worker. Whose each message is, what leaves in the copy and what is erased are rules of the framework. Run `PersonalDataPlaceConformanceTestCase` over it twice: with messages of the person, and with messages that the person only sent.
 
 ## The router
 

@@ -546,11 +546,20 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 
 - `Middag\Framework\Privacy\Conformance\PersonalDataPlaceConformanceTestCase`
 - `Middag\Framework\Privacy\Contract\PersonalDataPlaceInterface`
+- `Middag\Framework\Privacy\Contract\PersonalMessageInterface`
+- `Middag\Framework\Privacy\Contract\ResumablePlaceInterface`
+- `Middag\Framework\Privacy\Contract\StoredMessagesInterface`
+- `Middag\Framework\Privacy\ErasurePart`
 - `Middag\Framework\Privacy\ErasureResult`
+- `Middag\Framework\Privacy\ExportPart`
 - `Middag\Framework\Privacy\ExportResult`
 - `Middag\Framework\Privacy\PersonalData`
 - `Middag\Framework\Privacy\PlaceErasure`
 - `Middag\Framework\Privacy\PlaceFailedException`
+- `Middag\Framework\Privacy\StoredMessage`
+- `Middag\Framework\Privacy\StoredMessageKept`
+- `Middag\Framework\Privacy\StoredMessageState`
+- `Middag\Framework\Privacy\StoredMessagesPlace`
 
 ### Runtime
 
@@ -677,6 +686,7 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Middag\Framework\Http\Contract\CapabilityCheckerInterface` | A | `@api`, full promise | `Http\Auth\SessionCapabilityChecker`, passed in by the composition |
 | `Middag\Framework\Http\Contract\ResponseEmitterInterface` | A | `@api`, full promise | `Http\SapiResponseEmitter` |
 | `Middag\Framework\Http\Security\CsrfTokenVerifierInterface` | A | `@api`, full promise | `Http\Security\SymfonyCsrfTokenVerifier`, passed in by the composition |
+| `Middag\Framework\Privacy\Contract\StoredMessagesInterface` | A | `@api`, full promise | the messages of the `doctrine://` transports; proven through `Privacy\StoredMessagesPlace` by `PersonalDataPlaceConformanceTestCase` |
 | `Middag\Framework\Kernel\Contract\BootstrapInterface` | A | `@api`, full promise | none: the consumer ships one (`BootstrapConformanceTestCase`) |
 | `Middag\Framework\Kernel\Contract\ConfigResolverInterface` | A | `@api`, full promise | `Kernel\Bootstrap\EnvConfigResolver` |
 | `Middag\Framework\Kernel\Contract\HookfileLoaderInterface` | A | `@api`, full promise | `Kernel\Loader\HookfileLoader` (abstract: the host supplies discovery) |
@@ -746,6 +756,8 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Middag\Framework\Persistence\Contract\RepositoryInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Persistence\Contract\ResultInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 | `Middag\Framework\Privacy\Contract\PersonalDataPlaceInterface` | - | `@api` or `@internal` by its own tag | not a host port: a module writes one for each place where it keeps data of a person (`Privacy\Conformance\PersonalDataPlaceConformanceTestCase`) |
+| `Middag\Framework\Privacy\Contract\ResumablePlaceInterface` | - | `@api` or `@internal` by its own tag | not a host port: a place that reads in parts |
+| `Middag\Framework\Privacy\Contract\PersonalMessageInterface` | - | `@api` or `@internal` by its own tag | not a host port: a message says by it whose data it carries |
 | `Middag\Framework\Shared\Contract\DtoInterface` | - | `@api` or `@internal` by its own tag | not a host port |
 
 The router is class D: each adapter keeps its own `RouterInterface`, and `Http\Routing\Conformance\RouterSignatureConformanceTestCase` fixes the part they share. A host adapter proves each port it implements by extending the conformance kit class of that port: see [Writing a host adapter](docs/host-adapter.md).

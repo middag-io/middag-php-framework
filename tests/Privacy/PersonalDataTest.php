@@ -47,6 +47,22 @@ final class PersonalDataTest extends TestCase
     private array $log = [];
 
     #[Test]
+    public function aPlaceThatIsNotResumableAlsoGoesInParts(): void
+    {
+        $notes = array_map(static fn (int $i): string => 'note ' . $i, range(1, 205));
+        $data = new PersonalData(new ServiceLocator(['memory' => static fn (): MemoryPlace => new MemoryPlace(['ana' => $notes])]));
+
+        for ($sizes = [], $next = null; $sizes === [] || $next !== null;) {
+            $part = $data->exportPart('memory', 'ana', $next);
+            $sizes[] = \count($part->items);
+            $next = $part->next;
+        }
+
+        $this->assertSame([100, 100, 5], $sizes);
+        $this->assertNull($data->erasePart('memory', 'ana')->next);
+    }
+
+    #[Test]
     public function theExportGivesEveryItemOfEveryPlace(): void
     {
         $written = [];

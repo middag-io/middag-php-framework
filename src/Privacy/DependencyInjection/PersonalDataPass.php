@@ -15,6 +15,7 @@ namespace Middag\Framework\Privacy\DependencyInjection;
 use Middag\Framework\Kernel\Container\HostVisibilityPass;
 use Middag\Framework\Privacy\Contract\PersonalDataPlaceInterface;
 use Middag\Framework\Privacy\PersonalData;
+use Middag\Framework\Privacy\StoredMessagesPlace;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
@@ -49,8 +50,10 @@ final class PersonalDataPass implements CompilerPassInterface
     public function process(ContainerBuilder $container): void
     {
         $places = [];
+        $ids = array_keys($container->findTaggedServiceIds(PersonalData::PLACE_TAG));
 
-        foreach (array_keys($container->findTaggedServiceIds(PersonalData::PLACE_TAG)) as $id) {
+        // The one of the library comes last, and gives way to a place of the application with its name.
+        foreach ([...array_diff($ids, [StoredMessagesPlace::class]), ...array_intersect($ids, [StoredMessagesPlace::class])] as $id) {
             $definition = $container->getDefinition($id);
 
             if ($definition->isAbstract()) {
@@ -67,6 +70,10 @@ final class PersonalDataPass implements CompilerPassInterface
 
             if (preg_match('/^[a-z][a-z0-9._-]*$/D', $name) !== 1) {
                 throw new LogicException(\sprintf('The place of personal data "%s" has the name "%s". A name starts with a lower-case letter and has only lower-case letters, digits, ".", "_" and "-".', $id, $name));
+            }
+
+            if (isset($places[$name]) && $id === StoredMessagesPlace::class) {
+                continue;
             }
 
             if (isset($places[$name])) {

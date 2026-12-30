@@ -14,8 +14,10 @@ namespace Middag\Framework\Privacy;
 
 use Generator;
 use InvalidArgumentException;
+use Middag\Framework\Filesystem\Contract\OpenFileInterface;
 use Middag\Framework\Logging\FailSafeLogger;
 use Middag\Framework\Privacy\Contract\PersonalDataPlaceInterface;
+use Middag\Framework\Privacy\Contract\ResumablePlaceInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Contracts\Service\ServiceProviderInterface;
@@ -45,6 +47,9 @@ final readonly class PersonalData
 {
     /** The tag of a place. A service that implements the contract has it by autoconfiguration. */
     public const string PLACE_TAG = 'middag.personal_data_place';
+
+    /** The items of one part of a place that is read again from the start. */
+    private const int PART = 100;
 
     private LoggerInterface $logger;
 
@@ -164,6 +169,103 @@ final readonly class PersonalData
             throw $this->failure('erase', $place, $e);
         }
 
+        $this->tellErasure($place, $erasure);
+
+        return $erasure;
+    }
+
+    /**
+     * One part of the export of a place, for a host that works inside a limit of
+     * time. A {@see ResumablePlaceInterface} says where it stopped; any other
+     * place is read again from the start, up to where the part before ended.
+     *
+     * @param null|string $after the `next` of the part before, or null for the first one
+     *
+     * @throws InvalidArgumentException when no place has this name, or the person is empty
+     * @throws PlaceFailedException     when the place fails
+     */
+    public function exportPart(string $place, int|string $person, ?string $after = null): ExportPart
+    {
+        $this->assertPlace($place);
+        $this->assertPerson($person);
+
+        try {
+            $service = $this->places->get($place);
+
+            if ($service instanceof ResumablePlaceInterface) {
+                $part = $service->exportPart($person, $after);
+                $this->logger->info('Personal data was exported from a place, in part.', ['place' => $place, 'items' => \count($part->items), 'last' => $part->next === null]);
+
+                return $part;
+            }
+        } catch (Throwable $e) {
+            throw $this->failure('export', $place, $e);
+        }
+
+        $before = (int) $after;
+        $items = [];
+
+        foreach ($this->items($place, $person) as $index => $item) {
+            if ($index < $before) {
+                $this->closeFiles($item);
+
+                continue;
+            }
+
+            if (\count($items) === self::PART) {
+                $this->closeFiles($item);
+
+                return new ExportPart($items, (string) $index);
+            }
+
+            $items[] = $item;
+        }
+
+        return new ExportPart($items);
+    }
+
+    /**
+     * One part of the erasure of a place, for a host that works inside a limit of
+     * time. A place that is not a {@see ResumablePlaceInterface} does all of it.
+     *
+     * @param null|string $after the `next` of the part before, or null for the first one
+     *
+     * @throws InvalidArgumentException when no place has this name, or the person is empty
+     * @throws PlaceFailedException     when the place fails
+     */
+    public function erasePart(string $place, int|string $person, ?string $after = null): ErasurePart
+    {
+        $this->assertPlace($place);
+        $this->assertPerson($person);
+
+        try {
+            $service = $this->places->get($place);
+            $part = $service instanceof ResumablePlaceInterface ? $service->erasePart($person, $after) : new ErasurePart($service->erase($person));
+        } catch (Throwable $e) {
+            throw $this->failure('erase', $place, $e);
+        }
+
+        $this->tellErasure($place, $part->erasure);
+
+        return $part;
+    }
+
+    /**
+     * Who skips an item has to close the files that are open in it.
+     *
+     * @param array<array-key, mixed> $item
+     */
+    private function closeFiles(array $item): void
+    {
+        array_walk_recursive($item, static function (mixed $value): void {
+            if ($value instanceof OpenFileInterface) {
+                $value->close();
+            }
+        });
+    }
+
+    private function tellErasure(string $place, PlaceErasure $erasure): void
+    {
         $this->logger->info('Personal data was erased in a place.', [
             'place' => $place,
             'erased' => $erasure->erased,
@@ -172,8 +274,6 @@ final readonly class PersonalData
             'detached' => $erasure->detached,
             'expiring' => $erasure->expiring,
         ]);
-
-        return $erasure;
     }
 
     /**

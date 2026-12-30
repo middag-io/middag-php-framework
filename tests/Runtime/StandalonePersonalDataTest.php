@@ -84,7 +84,28 @@ final class StandalonePersonalDataTest extends TestCase
         $this->assertNotContains('off.notes', $this->personalData()->names());
     }
 
-    private function personalData(): PersonalData
+    #[Test]
+    public function theMessagesOfTheDatabaseAreAPlaceAlsoFromTheDump(): void
+    {
+        $database = (string) tempnam(sys_get_temp_dir(), 'mfw-personal-');
+
+        try {
+            foreach (['compiled', 'from the dump'] as $boot) {
+                $data = $this->personalData(['async' => 'doctrine://default', 'failed' => 'doctrine://default?queue_name=failed'], 'pdo-sqlite:///' . $database);
+
+                $this->assertContains('middag.messages', $data->names(), $boot);
+                $this->assertTrue($data->eraseFrom('middag.messages', 7)->nothingToErase(), $boot);
+                $this->release();
+            }
+        } finally {
+            unlink($database);
+        }
+    }
+
+    /**
+     * @param array<string, string> $transports
+     */
+    private function personalData(array $transports = [], ?string $databaseUrl = null): PersonalData
     {
         $data = StandaloneApp::create(
             projectDir: self::APP,
@@ -94,6 +115,9 @@ final class StandalonePersonalDataTest extends TestCase
             environment: 'test',
             trustedHosts: ['^localhost$'],
             modules: [ShopModule::class, OffModule::class],
+            transports: $transports,
+            failureTransport: $transports === [] ? null : 'failed',
+            databaseUrl: $databaseUrl,
         )->container()->get(PersonalData::class);
         $this->assertInstanceOf(PersonalData::class, $data);
 

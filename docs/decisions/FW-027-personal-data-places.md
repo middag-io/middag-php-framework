@@ -2,7 +2,7 @@
 title: 'Personal data: each module declares its places, and one step exports or erases in all of them'
 status: accepted
 date: 2026-12-28
-last-updated: 2026-12-29
+last-updated: 2026-12-30
 lang: en
 domains: [framework, kernel, adapters]
 deciders: [leadership]
@@ -29,7 +29,7 @@ Moodle and WordPress each have a privacy tool of their own, with a contract of t
 
 - `name()` is static, so the container compiles the list of names without building a place. Two places with one name, and a name that is not a code, fail the compile.
 - `export()` gives one item at a time, in an order that does not change, so a large export does not fill the memory and a host can ask for it by pages.
-- `erase()` answers with a `PlaceErasure`: how many things were erased, made anonymous or kept. What is kept has a reason, which is a case of an enum of the module with a code as its value. The framework declares no reason. It also says how many things of others no longer point to the person, and how many are gone by themselves, within how many days (amendment of 2026-12-29). To detach is work done; what is kept or ends by itself is in the answer each time.
+- `erase()` answers with a `PlaceErasure`: how many things were erased, made anonymous or kept. What is kept has a reason, which is a case of an enum of the module with a code as its value. The framework declares no reason for the places of a module. It also says how many things of others no longer point to the person, and how many are gone by themselves, within how many days (amendment of 2026-12-29). To detach is work done; what is kept or ends by itself is in the answer each time.
 - `$person` is only the identifier. The order of the places is not promised, so a place never depends on what another one holds.
 
 The places are collected as the hook registers are (FW-012, FW-022): autoconfiguration adds the tag `middag.personal_data_place`, and a compiler pass builds a locator.
@@ -47,15 +47,34 @@ The places are collected as the hook registers are (FW-012, FW-022): autoconfigu
 
 An adapter lists the places and exports or erases one at a time, through the same service. It adds no second way.
 
-### The framework declares no place
+### The framework declares one place: the stored messages
 
-Its own tables hold data of a person only through the application. `docs/personal-data.md` lists them, so that an application knows.
+Amendment of 2026-12-30. Before it, the framework declared no place. A message that failed is kept until somebody acts, with everything it carries, and an application that did not think of it answered "complete" with the data still there.
+
+`Privacy\StoredMessagesPlace` (`middag.messages`) reads the messages of a store. The rules are here once, and each store only gives its messages, in pages (`Privacy\Contract\StoredMessagesInterface`): the framework has the one of the `doctrine://` transports, and an adapter has the one of its host.
+
+- **The message says whose it is**, by the optional `Privacy\Contract\PersonalMessageInterface`: `personId()` and `fieldsLeftOut()`. The `UserContextStamp` says who sent it, and that is another thing.
+- **A message of the person** leaves with its fields. When it failed, or ran and the queue of a host still has its copy (`done`), an erasure removes it.
+- **A message that the person only sent**, or that somebody sent while acting as them or they sent while acting as another, leaves with its name and its time, and nothing of what it carries. An erasure keeps it (`only_sent`), because it is the work, and may be the data, of somebody else.
+- **A message that will still run (`queued`) or is being repeated now (`retrying`)** is kept: removed in the middle, it could come back when it fails again. When it works it is gone by itself, and when it fails a new request erases it.
+- **A field with the name of a secret, and what looks like one inside a text, are hidden.** The redactor of the log reads the fields. The field stays in the copy, with its value hidden. That redactor hides an e-mail and a phone too, since the message may name another person.
+- **The text of the failure never leaves**, for the same reason.
+
+The other tables of the framework hold data of a person only through the application. `docs/personal-data.md` lists them, so that an application knows.
+
+- **The queue is read before the failures.** A message that fails for good meanwhile is found twice, and never in neither.
+- **The reading can stop and go on.** Only the message says whose it is, so all of them are read, and the privacy tool of a host may run inside a web request. `ResumablePlaceInterface` gives a place in parts, and `PersonalData::exportPart()` and `erasePart()` do it for every place.
+
+Left out: the messages of Redis, of AMQP and of any store that cannot be read without taking the message from its worker; a message that cannot be opened, or that does not say whose it is and was sent by somebody else. The log says how many could not be opened.
 
 ## Considered options
 
 - **A method on `ModuleInterface`.** Refused: every module would have to answer, also the ones with nothing to declare, and every existing module would break.
 - **A list of tables and columns, as data.** Refused: a folder of files and a queue do not fit in it, and neither does "keep the ones that have an invoice".
 - **A reason to keep as a text.** Refused: a text may name the person, and cannot be translated or counted.
+
+- **To erase also what the person only sent** (amendment of 2026-12-30). Refused: the work of another person would be lost, and the one who sent it is not whose data it is.
+- **To read the queue by `ListableReceiverInterface`.** Refused: it loads everything, leaves out a message that waits for its time, and in a host it takes the rows it reads.
 
 ## Deliberate exceptions
 
@@ -77,6 +96,8 @@ Neither has an equivalent. The collection of the services follows Symfony's tagg
 | Places are found by the contract or the tag; two with one name fail the compile | `tests/Privacy/PersonalDataPassTest` | coded |
 | The places of the application and of its enabled modules answer, also from the dumped container; the one of a module that is switched off does not | `tests/Runtime/StandalonePersonalDataTest` | coded |
 | The kit of a place, over a table that erases, a table that keeps and a folder of files | `tests/Conformance/PersonalDataPlaceDefaultsTest`, `tests/Conformance/PersonalDataPlaceThatKeepsTest`, `tests/Conformance/PersonalDataPlaceOfFilesTest` | coded |
+| The stored messages: whose each one is, what leaves in the copy, what is erased and what is kept | `tests/Privacy/StoredMessagesPlaceTest`, and the kit in `tests/Conformance/PersonalDataPlaceOfMessagesTest` and `tests/Conformance/PersonalDataPlaceOfSentMessagesTest` | coded |
+| The same over MySQL, MariaDB and PostgreSQL | `tests/Database/Matrix/StoredMessagesMatrixTest` | coded |
 
 ## Consumer impact
 
