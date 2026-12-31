@@ -14,7 +14,7 @@ $library = 'src';
 
 return [
     'the work after the commit runs also when it was undone' => [
-        ["{$library}/Database/AfterCommitQueue.php", "    public function rollback(): void\n    {\n        array_pop(\$this->boundaries);", "    public function rollback(): void\n    {\n        \$this->commit();"],
+        ["{$library}/Database/AfterCommitQueue.php", "    public function rollback(): void\n    {\n        \$work = array_pop(\$this->boundaries);", "    public function rollback(): void\n    {\n        \$this->commit();\n        \$work = null;"],
     ],
     'the larger number of a filter runs first' => [
         ["{$library}/Kernel/Manager/HookManager.php", 'ksort($this->filters[$tag]);', 'krsort($this->filters[$tag]);'],

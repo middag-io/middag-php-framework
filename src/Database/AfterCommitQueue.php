@@ -22,11 +22,13 @@ use Throwable;
  *
  * One object serves one connection. Whatever opens a transaction on that
  * connection calls `open()` after it opened a boundary, and `commit()` or
- * `rollback()` after that boundary really ended. The queue touches no database.
+ * `rollback()` after that boundary really ended, or `endUnknown()` when nobody
+ * knows how it ended. The queue touches no database.
  *
  * - `commit()` of an inner boundary hands its work to the outer one. The
  *   outermost one runs the list, in the order of registration.
  * - `rollback()` drops the work of its boundary, and nothing else.
+ * - `endUnknown()` drops it too, and the cache is still cleared.
  * - Work registered while a list runs goes to the end of that list, and so does
  *   the list of a transaction that a work opened, after its commit.
  * - A work that fails is told to the log. Nothing is thrown, and the others run.
@@ -40,7 +42,7 @@ use Throwable;
  */
 final class AfterCommitQueue
 {
-    /** @var list<array{first: list<callable(): void>, then: list<callable(): void>}> the work of each open boundary, the outermost first */
+    /** @var list<array{first: list<callable(): void>, then: list<callable(): void>, always: list<callable(): void>}> the work of each open boundary, the outermost first */
     private array $boundaries = [];
 
     /** @var null|list<callable(): void> the list that runs now */
@@ -56,7 +58,7 @@ final class AfterCommitQueue
      */
     public function open(): void
     {
-        $this->boundaries[] = ['first' => [], 'then' => []];
+        $this->boundaries[] = ['first' => [], 'then' => [], 'always' => []];
     }
 
     /**
@@ -142,19 +144,11 @@ final class AfterCommitQueue
      */
     public function commit(): void
     {
-        $work = array_pop($this->boundaries) ?? ['first' => [], 'then' => []];
-        $outer = array_key_last($this->boundaries);
+        $work = array_pop($this->boundaries);
 
-        if ($outer !== null) {
-            $this->boundaries[$outer] = [
-                'first' => [...$this->boundaries[$outer]['first'], ...$work['first']],
-                'then' => [...$this->boundaries[$outer]['then'], ...$work['then']],
-            ];
-
-            return;
+        if ($work !== null) {
+            $this->leave($work['first'], $work['then'], $work['always']);
         }
-
-        $this->run($work['first'], $work['then']);
     }
 
     /**
@@ -162,7 +156,38 @@ final class AfterCommitQueue
      */
     public function rollback(): void
     {
-        array_pop($this->boundaries);
+        $work = array_pop($this->boundaries);
+
+        if ($work !== null) {
+            $this->leave([], [], $work['always']);
+        }
+    }
+
+    /**
+     * The innermost boundary ended, and nobody knows whether it was saved: the
+     * server ended the transaction by itself, or the commit failed.
+     *
+     * The work of the boundary never runs, and the log says so. The cache is still
+     * cleared, because the value of before may be the wrong one now: after the
+     * outermost boundary ends, also when that one is undone. With no boundary open
+     * nothing happens.
+     *
+     * It says nothing of the boundaries around: whoever knows that they ended too
+     * calls it for each one.
+     */
+    public function endUnknown(): void
+    {
+        $work = array_pop($this->boundaries);
+
+        if ($work === null) {
+            return;
+        }
+
+        if ($work['then'] !== []) {
+            $this->refuse('nobody knows whether the transaction was saved.');
+        }
+
+        $this->leave([], [], [...$work['always'], ...$work['first']]);
     }
 
     /**
@@ -172,6 +197,32 @@ final class AfterCommitQueue
     public function refuse(string $reason): void
     {
         $this->logger->error('A work asked for after the commit does not run: ' . $reason);
+    }
+
+    /**
+     * Hands to the boundary around what is left of the one that ended, or runs it
+     * when that was the outermost.
+     *
+     * @param list<callable(): void> $first
+     * @param list<callable(): void> $then
+     * @param list<callable(): void> $always
+     */
+    private function leave(array $first, array $then, array $always): void
+    {
+        $outer = array_key_last($this->boundaries);
+
+        if ($outer === null) {
+            $this->run([...$always, ...$first], $then);
+
+            return;
+        }
+
+        $around = $this->boundaries[$outer];
+        $this->boundaries[$outer] = [
+            'first' => [...$around['first'], ...$first],
+            'then' => [...$around['then'], ...$then],
+            'always' => [...$around['always'], ...$always],
+        ];
     }
 
     /**

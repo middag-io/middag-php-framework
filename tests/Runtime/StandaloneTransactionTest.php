@@ -26,6 +26,7 @@ use Middag\Framework\Runtime\NoAuthenticator;
 use Middag\Framework\Runtime\StandaloneApp;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\Framework\Tests\Bus\Fixture\RecordCommand;
+use Middag\Framework\Tests\Fixture\HostQueue\ArrayLogger;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -67,16 +68,20 @@ final class StandaloneTransactionTest extends TestCase
 
     private ContainerInterface $container;
 
+    private ArrayLogger $log;
+
     protected function setUp(): void
     {
         (new Filesystem())->remove(self::APP . '/var');
 
+        $this->log = new ArrayLogger();
         $app = StandaloneApp::create(
             projectDir: self::APP,
             authenticator: NoAuthenticator::None,
             debug: true,
             accessDefault: AccessDefault::Public,
             environment: 'test',
+            logger: $this->log,
             transports: ['async' => 'doctrine://default', 'failed' => 'doctrine://default?queue_name=failed'],
             failureTransport: 'failed',
             databaseUrl: 'pdo-sqlite:///:memory:',
@@ -134,6 +139,25 @@ final class StandaloneTransactionTest extends TestCase
         });
 
         self::assertSame([2], $facts);
+    }
+
+    #[Test]
+    public function theLogOfTheApplicationSaysThatTheDataMayHaveBeenSaved(): void
+    {
+        $own = new RuntimeException('Of the application.');
+
+        try {
+            $this->database->transaction(function () use ($own): never {
+                $this->dbal->getNativeConnection()->exec('COMMIT');
+
+                throw $own;
+            });
+            self::fail('transaction() returned as if it had saved.');
+        } catch (RuntimeException $runtimeException) {
+            self::assertSame($own, $runtimeException);
+        }
+
+        self::assertCount(1, array_filter($this->log->messages('error'), static fn (string $line): bool => str_contains($line, 'may have been saved')));
     }
 
     #[Test]

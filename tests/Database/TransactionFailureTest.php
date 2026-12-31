@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Database;
 
 use Closure;
+use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\ConnectionException;
 use Doctrine\DBAL\DriverManager;
 use DomainException;
@@ -24,7 +25,10 @@ use Middag\Framework\Database\Internal\TransactionGuard;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Exception\MiddagDuplicateRecordException;
 use Middag\Framework\Exception\MiddagPersistenceException;
+use Middag\Framework\Tests\Database\Support\CommitWithNoAnswer;
+use Middag\Framework\Tests\Fixture\HostQueue\ArrayLogger;
 use PDO;
+use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -415,10 +419,202 @@ final class TransactionFailureTest extends TestCase
         $thrown = $this->failureOf($adapter, static fn (ConnectionAdapterInterface $c): int => $c->execute('INSERT INTO child (id, t_id) VALUES (1, 99)'));
 
         self::assertInstanceOf(MiddagPersistenceException::class, $thrown);
-        self::assertStringStartsWith('SQL commit failed', $thrown->getMessage());
+        self::assertSame('SQL commit failed.', $thrown->getMessage(), 'The database refused it: nothing was saved.');
         self::assertStringEndsWith('19 FOREIGN KEY constraint failed', (string) $thrown->getPrevious()?->getMessage());
         self::assertSame([], $adapter->fetchAll('SELECT * FROM child'));
         self::assertSame('ok', $adapter->transaction(static fn (): string => 'ok'), 'The connection still serves.');
+    }
+
+    /**
+     * The commit is done, and the connection falls before the answer.
+     */
+    #[Test]
+    public function aCommitWithNoAnswerSaysThatTheDataMayBeSavedAndClearsTheCache(): void
+    {
+        $dbal = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], (new Configuration())->setMiddlewares([new CommitWithNoAnswer()]));
+        $queue = new AfterCommitQueue(new NullLogger());
+        $adapter = new DbalTransactionConnectionAdapter($dbal, $queue);
+        $this->fill($adapter);
+        $steps = [];
+
+        $thrown = $this->failureOf($adapter, static function (ConnectionAdapterInterface $c) use ($queue, $dbal, &$steps): void {
+            $c->execute('UPDATE t SET v = 1 WHERE id = 1');
+            $queue->addFirst(static function () use ($dbal, &$steps): void {
+                $steps[] = ['clearing', $dbal->isTransactionActive()];
+            });
+            $queue->add(static function () use (&$steps): void {
+                $steps[] = 'job';
+            });
+        });
+
+        self::assertSame([1, 0], $this->values($adapter));
+        self::assertSame('SQL commit failed, and the data may have been saved. Look before you do it again.', $thrown->getMessage());
+        self::assertSame([['clearing', false]], $steps, 'It runs when the connection is free again.');
+        self::assertFalse($queue->isInside());
+    }
+
+    /**
+     * To clear it once more does no harm, and a value of before does.
+     */
+    #[Test]
+    public function aCommitThatTheDatabaseRefusesClearsTheCacheToo(): void
+    {
+        $dbal = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $queue = new AfterCommitQueue(new NullLogger());
+        $adapter = new DbalTransactionConnectionAdapter($dbal, $queue);
+        $this->fill($adapter);
+        $adapter->execute('PRAGMA foreign_keys = ON');
+        $adapter->execute('CREATE TABLE child (id INTEGER PRIMARY KEY, t_id INTEGER REFERENCES t (id) DEFERRABLE INITIALLY DEFERRED)');
+        $steps = [];
+
+        $this->failureOf($adapter, static function (ConnectionAdapterInterface $c) use ($queue, $dbal, &$steps): void {
+            $c->execute('INSERT INTO child (id, t_id) VALUES (1, 99)');
+            $queue->addFirst(static function () use ($dbal, &$steps): void {
+                $pdo = $dbal->getNativeConnection();
+                // DBAL leaves the transaction when its commit fails, and SQLite does not.
+                $steps[] = $dbal->isTransactionActive() || ($pdo instanceof PDO && $pdo->inTransaction());
+            });
+        });
+
+        self::assertSame([false], $steps);
+    }
+
+    #[Test]
+    public function aCommitWithNoAnswerSaysItOverPdoToo(): void
+    {
+        $pdo = new class('sqlite::memory:') extends PDO {
+            public function commit(): bool
+            {
+                parent::commit();
+
+                $lost = new PDOException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away');
+                $lost->errorInfo = ['HY000', 2006, 'MySQL server has gone away'];
+
+                throw $lost;
+            }
+        };
+        $adapter = new PdoConnectionAdapter($pdo);
+        $this->fill($adapter);
+
+        $thrown = $this->failureOf($adapter, static fn (ConnectionAdapterInterface $c): int => $c->execute('UPDATE t SET v = 1 WHERE id = 1'));
+
+        self::assertSame('SQL commit failed, and the data may have been saved. Look before you do it again.', $thrown->getMessage());
+        self::assertSame([1, 0], $this->values($adapter));
+    }
+
+    /**
+     * Somebody still reads, so SQLite refuses the commit with a general state, and the
+     * transaction stays open.
+     */
+    #[Test]
+    public function aCommitThatFindsSqliteBusySaysThatNothingWasSaved(): void
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'mfw-busy-');
+
+        try {
+            $adapter = new PdoConnectionAdapter(new PDO('sqlite:' . $file, options: [PDO::ATTR_TIMEOUT => 0]));
+            $this->fill($adapter);
+            $reading = (new PDO('sqlite:' . $file))->query('SELECT * FROM t');
+            self::assertNotFalse($reading);
+            $reading->fetch();
+
+            $thrown = $this->failureOf($adapter, static fn (ConnectionAdapterInterface $c): int => $c->execute('UPDATE t SET v = 1 WHERE id = 1'));
+            $reading->closeCursor();
+
+            self::assertSame('SQL commit failed.', $thrown->getMessage());
+            self::assertInstanceOf(PDOException::class, $thrown->getPrevious());
+            self::assertSame('HY000', $thrown->getPrevious()->errorInfo[0] ?? null);
+            self::assertSame([0, 0], $this->values($adapter));
+        } finally {
+            unlink($file);
+        }
+    }
+
+    #[Test]
+    #[TestWith(['23505', false])]
+    #[TestWith(['40001', false])]
+    #[TestWith(['40003', true])]
+    #[TestWith(['08006', true])]
+    #[TestWith(['HY000', true])]
+    #[TestWith([null, true])]
+    public function onlyARefusalOfTheServerSaysThatNothingWasSaved(?string $state, bool $mayBeSaved): void
+    {
+        // PDO goes on saying that the transaction is open after MySQL lost the connection.
+        $pdo = new class('sqlite::memory:') extends PDO {
+            public function getAttribute(int $attribute): mixed
+            {
+                return $attribute === PDO::ATTR_DRIVER_NAME ? 'mysql' : parent::getAttribute($attribute);
+            }
+        };
+        $pdo->beginTransaction();
+        $cause = new PDOException('x');
+        $cause->errorInfo = $state === null ? null : [$state, 1, 'x'];
+
+        self::assertSame($mayBeSaved, str_contains((new TransactionGuard($pdo))->commitFailure($cause), 'may have been saved'));
+        self::assertTrue($mayBeSaved === false || str_contains((new TransactionGuard($pdo))->commitFailure(null), 'may have been saved'));
+    }
+
+    /**
+     * What a change of table does in MySQL when it comes by another way: the first part
+     * is saved, and the work goes on to fail, by itself or at the commit.
+     */
+    #[Test]
+    #[TestWith([true, true])]
+    #[TestWith([true, false])]
+    #[TestWith([false, true])]
+    #[TestWith([false, false])]
+    public function aTransactionThatWasSavedInTheMiddleClearsTheCache(bool $isNested, bool $throws): void
+    {
+        $dbal = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $pdo = $dbal->getNativeConnection();
+        self::assertInstanceOf(PDO::class, $pdo);
+        $queue = new AfterCommitQueue(new NullLogger());
+        $log = new ArrayLogger();
+        $adapter = new DbalTransactionConnectionAdapter($dbal, $queue, $log);
+        $this->fill($adapter);
+        $steps = [];
+
+        $work = static function (ConnectionAdapterInterface $c) use ($queue, $pdo, $throws, &$steps): void {
+            $c->execute('UPDATE t SET v = 1 WHERE id = 1');
+            $queue->addFirst(static function () use (&$steps): void {
+                $steps[] = 'clearing';
+            });
+            $pdo->exec('COMMIT');
+
+            if ($throws) {
+                throw new DomainException('Of the application.');
+            }
+        };
+        $thrown = $this->failureOf($adapter, $isNested ? static fn (ConnectionAdapterInterface $c): mixed => $c->transaction($work) : $work);
+
+        self::assertSame([1, 0], $this->values($adapter));
+        self::assertSame(['clearing'], $steps);
+        self::assertSame($throws, $thrown instanceof DomainException);
+        // The exception of the application does not say it, so the log does, once.
+        self::assertSame($throws ? [TransactionGuard::ENDED] : [], array_column($log->records, 'message'));
+        self::assertStringContainsString('may have been saved', $throws ? TransactionGuard::ENDED : $thrown->getMessage());
+        self::assertFalse($queue->isInside());
+    }
+
+    #[Test]
+    public function aTransactionThatWasUndoneClearsNothing(): void
+    {
+        $dbal = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $queue = new AfterCommitQueue(new NullLogger());
+        $log = new ArrayLogger();
+        $adapter = new DbalTransactionConnectionAdapter($dbal, $queue, $log);
+        $cleared = false;
+
+        $this->failureOf($adapter, static function () use ($queue, &$cleared): never {
+            $queue->addFirst(static function () use (&$cleared): void {
+                $cleared = true;
+            });
+
+            throw new DomainException('Of the application.');
+        });
+
+        self::assertFalse($cleared);
+        self::assertSame([], $log->records);
     }
 
     /**
@@ -446,7 +642,7 @@ final class TransactionFailureTest extends TestCase
                 }
             });
 
-            self::assertSame('The database ended the transaction before its commit.', $thrown->getMessage());
+            self::assertSame('The database ended the transaction before its commit, so part or all of it may have been saved. Look before you do it again.', $thrown->getMessage());
             self::assertNotContains(1, $this->values($adapter));
 
             $adapter->transaction(static fn (ConnectionAdapterInterface $c): int => $c->execute('UPDATE t SET v = 1 WHERE id = 2'));

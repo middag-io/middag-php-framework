@@ -36,6 +36,9 @@ use WeakMap;
  */
 final class TransactionGuard
 {
+    /** What is said when the database ended the transaction by itself. */
+    public const string ENDED = 'The database ended the transaction before its commit, so part or all of it may have been saved. Look before you do it again.';
+
     /** White space and comments, except the ones with `!`, which MySQL and MariaDB run. */
     private const string GAP = '(?>\s|/\*(?!M?!).*?\*/|--[^\n]*\n|\#[^\n]*\n)';
 
@@ -50,6 +53,9 @@ final class TransactionGuard
     private bool $open = false;
 
     private ?Throwable $failure = null;
+
+    /** Whether the database was seen to end the transaction by itself. */
+    private bool $ended = false;
 
     /** @var WeakMap<Throwable, true> what was thrown only because the transaction had already failed */
     private WeakMap $refusals;
@@ -73,6 +79,7 @@ final class TransactionGuard
     {
         $this->open = false;
         $this->failure = null;
+        $this->ended = false;
     }
 
     /**
@@ -132,7 +139,7 @@ final class TransactionGuard
     public function after(): void
     {
         if ($this->open && $this->hasEnded()) {
-            $ended = new MiddagPersistenceException('The database ended the transaction before its commit.');
+            $ended = new MiddagPersistenceException(self::ENDED);
             $this->fail($ended);
 
             throw $ended;
@@ -178,12 +185,31 @@ final class TransactionGuard
     }
 
     /**
+     * What the caller reads when the commit itself failed. Only an answer of the
+     * database that refuses it says that nothing was saved: with the connection
+     * lost, the commit may have been done before.
+     */
+    public function commitFailure(?PDOException $cause): string
+    {
+        $state = (string) ($cause->errorInfo[0] ?? '');
+        $refused = preg_match('/^(?:23|40(?!003))/', $state) === 1
+            || ($this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite' && !$this->hasEnded());
+
+        return $refused ? 'SQL commit failed' : 'SQL commit failed, and the data may have been saved. Look before you do it again';
+    }
+
+    /**
      * Whether the database ended the transaction by itself. Before PHP 8.4, PDO
      * says of SQLite only what PDO did, so the database is asked: it opens a
      * transaction only where there is none. The one that it opened by that answer
-     * is undone with the rest.
+     * is undone with the rest, so the answer is kept.
      */
-    private function hasEnded(): bool
+    public function hasEnded(): bool
+    {
+        return $this->ended = $this->ended || $this->isOver();
+    }
+
+    private function isOver(): bool
     {
         if (!$this->pdo->inTransaction()) {
             return true;

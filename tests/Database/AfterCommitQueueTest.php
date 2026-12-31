@@ -20,6 +20,7 @@ use Middag\Framework\Database\Internal\DbalTransactionManager;
 use Middag\Framework\Tests\Conformance\TransactionManagerDefaultsTest;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
@@ -91,6 +92,82 @@ final class AfterCommitQueueTest extends TestCase
         $queue->addFirst($step('with nothing open'));
 
         self::assertSame(['inner clearing', 'clearing', 'job', 'clearing of the job', 'inner job', 'job of the job', 'with nothing open'], $steps);
+    }
+
+    /** Nobody knows which value is the right one, so the cache lets go of the one it has. */
+    #[Test]
+    public function anUnknownEndClearsTheCacheAndRunsNoWork(): void
+    {
+        $queue = $this->queue();
+        $steps = [];
+
+        $queue->open();
+        $queue->add($this->step('job', $steps));
+        $queue->add($this->step('other job', $steps));
+        $queue->addFirst($this->step('clearing', $steps));
+        $queue->addFirst(static fn (): never => throw new RuntimeException('the cache is away'));
+        $queue->addFirst(function () use ($queue, &$steps): void {
+            $steps[] = 'other clearing';
+            $queue->add($this->step('asked for by a clearing', $steps));
+        });
+        $queue->endUnknown();
+
+        self::assertSame(['clearing', 'other clearing', 'asked for by a clearing'], $steps);
+        self::assertFalse($queue->isOpen());
+        self::assertCount(2, $this->log, 'One line for the works, and one for the clearing that failed.');
+        self::assertSame(['A work asked for after the commit does not run: nobody knows whether the transaction was saved.', null], $this->log[0]);
+    }
+
+    /**
+     * @param list<string> $expected
+     */
+    #[Test]
+    #[DataProvider('endsAround')]
+    public function afterAnUnknownEndTheCacheIsClearedHoweverTheOnesAroundEnd(string $end, array $expected): void
+    {
+        $queue = $this->queue();
+        $steps = [];
+
+        $queue->open();
+        $queue->add($this->step('job', $steps));
+        $queue->addFirst($this->step('clearing', $steps));
+        $queue->open();
+        $queue->open();
+        $queue->add($this->step('inner job', $steps));
+        $queue->addFirst($this->step('inner clearing', $steps));
+        $queue->endUnknown();
+        $queue->{$end}();
+        self::assertSame([], $steps, 'Nothing runs while a boundary is open.');
+        $queue->{$end}();
+
+        self::assertSame($expected, $steps);
+        self::assertFalse($queue->isOpen());
+    }
+
+    /**
+     * @return iterable<string, array{string, list<string>}>
+     */
+    public static function endsAround(): iterable
+    {
+        yield 'committed' => ['commit', ['inner clearing', 'clearing', 'job']];
+
+        yield 'undone' => ['rollback', ['inner clearing']];
+
+        yield 'unknown too' => ['endUnknown', ['inner clearing', 'clearing']];
+    }
+
+    #[Test]
+    public function anEndWithNothingOpenDoesNothing(): void
+    {
+        $queue = $this->queue();
+        $queue->endUnknown();
+        $queue->rollback();
+        $queue->commit();
+        $queue->open();
+        $queue->endUnknown();
+
+        self::assertFalse($queue->isOpen());
+        self::assertSame([], $this->log, 'No work was lost, so there is nothing to say.');
     }
 
     #[Test]
@@ -166,6 +243,16 @@ final class AfterCommitQueueTest extends TestCase
 
         self::assertSame(0, $ran);
         self::assertCount(2, $this->log);
+    }
+
+    /**
+     * @param list<string> $steps
+     */
+    private function step(string $name, array &$steps): Closure
+    {
+        return static function () use ($name, &$steps): void {
+            $steps[] = $name;
+        };
     }
 
     private function queue(): AfterCommitQueue
