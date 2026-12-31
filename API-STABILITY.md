@@ -991,8 +991,13 @@ The decisions and their tests are in
   `validation.unknown_field`, under its name (`address.planet` for one inside
   another object).
 - **Invalid JSON is a 400 on any route**, never a 422 and never an empty
-  payload. In an `AbstractController`, a body that cannot be read and says that it is
-  neither a form nor JSON is a 415. A body that is not valid JSON raises a `JsonException`, which is a
+  payload. A body that cannot be read and says that it is neither a form nor JSON
+  is a 415, by every way of reading: an `AbstractController`, a form, an
+  `AbstractFormRequest`, `RequestPayload` and `#[MapRequestPayload]`. A form that PHP
+  refused for its size (`post_max_size`) is a 413, before the CSRF token is asked,
+  since PHP gives no field of it. PHP does not refuse JSON for its size. What the
+  web server refuses never gets to the application, and has the answer of the
+  server. A body that is not valid JSON raises a `JsonException`, which is a
   `RequestExceptionInterface`, and the kernel answers `400 Bad Request` with
   the envelope: through `#[MapRequestPayload]` and `#[MapQueryString]`,
   through `AbstractFormRequest`, and through a controller that reads the
@@ -2498,6 +2503,9 @@ which writes the body. Status, log and body are three separate steps:
   logger is `FailSafeLogger(RedactingLogger(inner))`: a context key such as
   `password` or `token` reaches the log redacted, the trace carries no argument
   values, and a logger that throws does not change the response.
+- **The line of `MiddagLineFormatter`** is `[date] [origin] [actor] LEVEL: message`, and a
+  program may read it so: these five keep their place and their order. The context, in
+  JSON, comes after them, and so does whatever a later version adds.
 - **Envelope.** A JSON error has one shape, `{success: false, error, message}`,
   whoever writes it: `DefaultExceptionRenderer`, the 422 of a failed validation
   (which adds `errors`) and `ApiResponses::errorResponse()`. `error` is a

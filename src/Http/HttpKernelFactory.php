@@ -35,6 +35,7 @@ use Middag\Framework\Http\EventListener\CorsListener;
 use Middag\Framework\Http\EventListener\DebugMarkListener;
 use Middag\Framework\Http\EventListener\ExceptionRenderListener;
 use Middag\Framework\Http\EventListener\InertiaResponseListener;
+use Middag\Framework\Http\EventListener\RefusedFormListener;
 use Middag\Framework\Http\EventListener\RequestIdListener;
 use Middag\Framework\Http\EventListener\RouteAccessListener;
 use Middag\Framework\Http\EventListener\RouteMiddlewareListener;
@@ -721,6 +722,7 @@ final readonly class HttpKernelFactory
         self::listener($container, 'middag.listener.http_reset_services', HttpResetServicesListener::class, [
             new Reference(MessengerDefinitions::SERVICES_RESETTER, ContainerBuilder::NULL_ON_INVALID_REFERENCE),
         ]);
+        self::listener($container, 'middag.listener.refused_form', RefusedFormListener::class);
         self::listener($container, 'middag.listener.unmatched_address', UnmatchedAddressListener::class);
         self::listener($container, 'middag.listener.wrapped_exception_unwrap', WrappedExceptionUnwrapListener::class);
         self::listener($container, 'middag.listener.exception_render', ExceptionRenderListener::class, [

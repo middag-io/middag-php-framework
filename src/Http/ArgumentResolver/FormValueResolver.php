@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Http\ArgumentResolver;
 
+use Middag\Framework\Http\Request\RequestPayload;
 use Middag\Ui\Form\Contract\FormInterface;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -65,7 +66,7 @@ final readonly class FormValueResolver implements ValueResolverInterface
             // What was uploaded comes apart from the rest, and is validated with
             // it. A file input left empty sends nothing.
             $files = array_filter($request->files->all(), static fn (mixed $file): bool => $file !== null);
-            $form->hydrate(array_replace($request->getPayload()->all(), $files));
+            $form->hydrate(array_replace(RequestPayload::body($request), $files));
             $form->validate();
         }
 
