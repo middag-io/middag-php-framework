@@ -206,6 +206,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Database\Attribute\Key`
 - `Middag\Framework\Database\Attribute\Table`
 - `Middag\Framework\Database\Conformance\ConnectionDialectConformanceTestCase`
+- `Middag\Framework\Database\Conformance\SchemaIndexConformanceTestCase`
 - `Middag\Framework\Database\Conformance\TransactionManagerConformanceTestCase`
 - `Middag\Framework\Database\Conformance\VersionTrackerConformanceTestCase`
 - `Middag\Framework\Database\Contract\ConnectionAdapterInterface`
@@ -996,7 +997,8 @@ The decisions and their tests are in
   is a 415, by every way of reading: an `AbstractController`, a form, an
   `AbstractFormRequest`, `RequestPayload` and `#[MapRequestPayload]`. A form that PHP
   refused for its size (`post_max_size`) is a 413, before the CSRF token is asked,
-  since PHP gives no field of it. PHP does not refuse JSON for its size. What the
+  since PHP gives no field of it. PHP does not refuse JSON for its size: it warns, and
+  the body arrives whole (measured in PHP 8.4.29). What the
   web server refuses never gets to the application, and has the answer of the
   server. A body that is not valid JSON raises a `JsonException`, which is a
   `RequestExceptionInterface`, and the kernel answers `400 Bad Request` with

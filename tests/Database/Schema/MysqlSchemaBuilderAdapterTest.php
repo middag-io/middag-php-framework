@@ -17,14 +17,14 @@ use Middag\Framework\Database\Schema\IndexName;
 use Middag\Framework\Database\Schema\MysqlSchemaBuilderAdapter;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
 /**
  * dropIndex must emit MySQL-valid DDL (no `IF EXISTS`, which MySQL 8
- * rejects on DROP INDEX) and stay idempotent by swallowing the missing-index error.
+ * rejects on DROP INDEX), do nothing for an index that does not exist, and hide no
+ * failure of the database.
  *
  * @internal
  */
@@ -36,39 +36,32 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
     public function dropIndexEmitsMysqlValidDdlWithoutIfExists(): void
     {
         $connection = $this->capturingConnection();
-        (new MysqlSchemaBuilderAdapter($connection))->dropIndex('demo_tasks', 'idx_title');
+        (new MysqlSchemaBuilderAdapter($connection))->dropIndex('demo_tasks', 'idx_title', ['title']);
 
         self::assertSame(['DROP INDEX `idx_title` ON `demo_tasks`'], $connection->queries);
         self::assertStringNotContainsStringIgnoringCase('IF EXISTS', $connection->queries[0]);
     }
 
     #[Test]
-    #[DoesNotPerformAssertions]
-    public function dropIndexIsIdempotentWhenIndexAbsent(): void
+    public function dropIndexRunsNothingForAnIndexThatDoesNotExist(): void
     {
-        $connection = new class implements ConnectionInterface {
-            public function execute(string $sql, array $params = []): int
-            {
-                throw new RuntimeException("Can't DROP 'idx_title'; check that it exists");
-            }
+        $connection = $this->createMock(ConnectionInterface::class);
+        $connection->method('fetch')->willReturn(null);
+        $connection->expects(self::never())->method('execute');
 
-            public function fetch(string $sql, array $params = []): ?array
-            {
-                return null;
-            }
+        (new MysqlSchemaBuilderAdapter($connection))->dropIndex('demo_tasks', 'idx_title', ['title']);
+    }
 
-            public function fetchAll(string $sql, array $params = []): array
-            {
-                return [];
-            }
+    #[Test]
+    public function aFailureOfTheDatabaseInDropIndexIsAnError(): void
+    {
+        $connection = self::createStub(ConnectionInterface::class);
+        $connection->method('fetch')->willReturn(['1' => 1]);
+        $connection->method('execute')->willThrowException(new RuntimeException('Lock wait timeout exceeded'));
 
-            public function transaction(callable $work): mixed
-            {
-                return $work();
-            }
-        };
+        $this->expectExceptionMessage('Lock wait timeout exceeded');
 
-        (new MysqlSchemaBuilderAdapter($connection))->dropIndex('demo_tasks', 'idx_title');
+        (new MysqlSchemaBuilderAdapter($connection))->dropIndex('demo_tasks', 'idx_title', ['title']);
     }
 
     #[Test]
@@ -303,7 +296,7 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
         ]);
         $adapter->addColumn('group', ['name' => 'user', 'type' => 'int']);
         $adapter->addIndex('group', ['name' => 'idx_user', 'fields' => ['user', 'order']]);
-        $adapter->dropIndex('group', 'idx_user');
+        $adapter->dropIndex('group', 'idx_user', ['user', 'order']);
         $adapter->dropColumn('group', 'user');
         $adapter->dropTable('group');
 
@@ -370,7 +363,7 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
             'indexes' => [['name' => $long, 'fields' => ['slug']]],
         ]);
         $adapter->addIndex('demo', ['name' => $long, 'fields' => ['slug']]);
-        $adapter->dropIndex('demo', $long);
+        $adapter->dropIndex('demo', $long, ['slug']);
 
         self::assertStringContainsString(sprintf('INDEX `%s` (`slug`)', $fitted), $connection->queries[0]);
         self::assertSame(sprintf('CREATE INDEX `%s` ON `demo` (`slug`)', $fitted), $connection->queries[1]);
@@ -656,7 +649,7 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
 
             public function fetch(string $sql, array $params = []): ?array
             {
-                return null;
+                return str_contains($sql, 'information_schema.statistics') ? ['1' => 1] : null;
             }
 
             public function fetchAll(string $sql, array $params = []): array

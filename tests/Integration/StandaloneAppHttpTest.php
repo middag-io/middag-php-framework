@@ -126,6 +126,18 @@ final class StandaloneAppHttpTest extends TestCase
         self::assertSame(404, $this->request('small-form', 'POST', '/nowhere', $json, $large)['status']);
     }
 
+    /** The fact behind the 413: over `post_max_size` PHP gives no field, and gives JSON whole. */
+    #[Test]
+    public function phpItselfRefusesAFormForItsSizeAndNotJson(): void
+    {
+        $form = 'a=' . str_repeat('x', 2048);
+        $json = json_encode(['a' => str_repeat('x', 2048)], \JSON_THROW_ON_ERROR);
+
+        self::assertSame(0, json_decode($this->request('php-alone', 'POST', '/', [], $form)['body'], true, 512, \JSON_THROW_ON_ERROR)['fields']);
+        self::assertSame(1, json_decode($this->request('php-alone', 'POST', '/', [], 'a=1')['body'], true, 512, \JSON_THROW_ON_ERROR)['fields']);
+        self::assertSame(\strlen($json), json_decode($this->request('php-alone', 'POST', '/', ['Content-Type: application/json'], $json)['body'], true, 512, \JSON_THROW_ON_ERROR)['body']);
+    }
+
     #[Test]
     public function proxy(): void
     {
@@ -274,6 +286,7 @@ final class StandaloneAppHttpTest extends TestCase
             'secure' => ['public/secure.php', []],
             'trusted' => ['public/secure.php', ['FIXTURE_TRUST_PROXY' => '1']],
             'small-form' => ['public/secure.php', []],
+            'php-alone' => ['public/post-size.php', []],
             'limited' => ['public/secure.php', ['FIXTURE_RATE_LIMIT' => '3']],
             'strict-cookie' => ['public/secure.php', ['FIXTURE_COOKIE' => 'strict']],
             'samesite-none' => ['public/secure.php', ['FIXTURE_TRUST_PROXY' => '1', 'FIXTURE_COOKIE' => 'none']],
@@ -284,7 +297,7 @@ final class StandaloneAppHttpTest extends TestCase
 
         $port = $this->freePort();
         $process = proc_open(
-            [\PHP_BINARY, ...($name === 'small-form' ? ['-d', 'post_max_size=1K', '-d', 'display_errors=0', '-d', 'display_startup_errors=0'] : []), '-S', '127.0.0.1:' . $port, $script],
+            [\PHP_BINARY, ...(\in_array($name, ['small-form', 'php-alone'], true) ? ['-d', 'post_max_size=1K', '-d', 'display_errors=0', '-d', 'display_startup_errors=0'] : []), '-S', '127.0.0.1:' . $port, $script],
             [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
             $pipes,
             realpath(self::APP) ?: self::APP,

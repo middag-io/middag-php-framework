@@ -121,10 +121,14 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
         $schemaManager->alterTable(new TableDiff($current, addedIndexes: [$this->buildIndex($tableName, $index)]));
     }
 
-    public function dropIndex(string $tableName, string $indexName, array $fields = []): void
+    public function dropIndex(string $tableName, string $indexName, array $fields): void
     {
-        // Identifier-based adapter: dbal resolves the index by name; $fields is
-        // only consumed by field-set adapters (Moodle xmldb).
+        DescriptorFields::ofIndex(['name' => $indexName, 'fields' => $fields], $tableName);
+
+        if (!$this->tableExists($tableName)) {
+            return;
+        }
+
         // createTable() and addIndex() emit the fitted table-qualified name.
         $schemaManager = $this->connection->createSchemaManager();
         $current = $this->introspect($tableName);

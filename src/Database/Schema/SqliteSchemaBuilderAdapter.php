@@ -113,10 +113,11 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
         $this->connection->execute(sprintf('CREATE %s INDEX IF NOT EXISTS %s ON %s (%s)', $unique, $this->quote($name), $this->quote($tableName), $cols));
     }
 
-    public function dropIndex(string $tableName, string $indexName, array $fields = []): void
+    public function dropIndex(string $tableName, string $indexName, array $fields): void
     {
-        // Identifier-based adapter: SQLite drops by name; $fields is only
-        // consumed by field-set adapters (Moodle xmldb). addIndex() stores the
+        DescriptorFields::ofIndex(['name' => $indexName, 'fields' => $fields], $tableName);
+
+        // SQLite drops by name. addIndex() stores the
         // fitted table-qualified name, so resolve the short name against this
         // table. SQLite index names are schema-wide: only an index that belongs
         // to $tableName is dropped.

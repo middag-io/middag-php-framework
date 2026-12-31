@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Database\Contract;
 
+use Middag\Framework\Exception\MiddagPersistenceException;
+
 /**
  * Contract for platform-specific DDL generators.
  *
@@ -66,17 +68,19 @@ interface SchemaBuilderAdapterInterface
     /**
      * Drop an index from an existing table.
      *
+     * One adapter finds the index by its name and another by its columns (Moodle
+     * gives its own names), so the two are always needed, and are of the same index.
+     *
+     * An index that does not exist is not an error: a migration that stopped in the
+     * middle runs again. A failure of the database is one.
+     *
      * @param string       $tableName physical table name
-     * @param string       $indexName index name to drop (identifier-based adapters —
-     *                                SQL/dbal — use this directly)
-     * @param list<string> $fields    columns the index covers. Required by adapters
-     *                                that resolve an index by its field-set rather
-     *                                than by name (Moodle xmldb: index names are
-     *                                auto-generated and located via find_index_name);
-     *                                ignored by identifier-based adapters. Empty when
-     *                                the caller only knows the index name.
+     * @param string       $indexName index name to drop, as the descriptor says it
+     * @param list<string> $fields    the columns that the index covers, in their order
+     *
+     * @throws MiddagPersistenceException when $fields is empty
      */
-    public function dropIndex(string $tableName, string $indexName, array $fields = []): void;
+    public function dropIndex(string $tableName, string $indexName, array $fields): void;
 
     /**
      * Check whether a table exists in the platform's database.
