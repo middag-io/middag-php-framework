@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.0.0-rc.50](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.49...v2.0.0-rc.50) (2026-12-31)
+
+
+### Features
+
+* **database:** an after-commit queue knows an end that nobody saw ([1de2474](https://github.com/middag-io/middag-php-framework/commit/1de2474554af6dd9ba4cd8b3773b3a3ae4795352))
+
+
+### Bug Fixes
+
+* **database:** a commit that the database refused is a rollback, and the log agrees ([e0a5fce](https://github.com/middag-io/middag-php-framework/commit/e0a5fce167a8e740b325652127b449d836dd998b))
+* **database:** any failure of a commit is an unknown end, unless the database refused it ([34882fb](https://github.com/middag-io/middag-php-framework/commit/34882fb02563832493366302c9f756c758b8f7f0))
+* **database:** clear the cache when nobody knows whether the transaction was saved, and say so ([d132082](https://github.com/middag-io/middag-php-framework/commit/d1320829ff6e5a3138e08f0b1cb87ae9c2ed270c))
+* **database:** dropIndex says that an index has the bare name, and a refused commit is a rollback ([74dce0f](https://github.com/middag-io/middag-php-framework/commit/74dce0f1aff11ffba2e2ec8099fcb474deef9994))
+* **database:** log that the data may have been saved when an exception of the application hides it ([3d97e3a](https://github.com/middag-io/middag-php-framework/commit/3d97e3ac99d4a4d9c723985bc68a8fa386f90d7b))
+* **schema:** dropIndex says that an index is there without the name of the table ([b6a00c0](https://github.com/middag-io/middag-php-framework/commit/b6a00c0d69a812f2b8c632106ef95652bca325f4))
+
 ## [2.0.0-rc.49](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.48...v2.0.0-rc.49) (2026-12-31)
 
 
