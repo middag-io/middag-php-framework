@@ -542,7 +542,7 @@ final readonly class StandaloneBootstrap implements BootstrapInterface
         // whose transaction DBAL opens: one connection, one transaction scope.
         if (!$builder->has(ConnectionAdapterInterface::class)) {
             $builder->register(DbalTransactionConnectionAdapter::class, DbalTransactionConnectionAdapter::class)
-                ->setArguments([new Reference(DbalConnection::class), new Reference(AfterCommitQueue::class)]);
+                ->setArguments([new Reference(DbalConnection::class), new Reference(AfterCommitQueue::class), new Reference(LoggerInterface::class)]);
             $builder->setAlias(ConnectionAdapterInterface::class, DbalTransactionConnectionAdapter::class);
             $builder->register(AfterCommitQueue::class, AfterCommitQueue::class)
                 ->setArguments([new Reference(LoggerInterface::class)]);

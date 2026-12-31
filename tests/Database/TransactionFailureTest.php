@@ -26,6 +26,7 @@ use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Exception\MiddagDuplicateRecordException;
 use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\Framework\Tests\Database\Support\CommitWithNoAnswer;
+use Middag\Framework\Tests\Fixture\HostQueue\ArrayLogger;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -515,7 +516,8 @@ final class TransactionFailureTest extends TestCase
         $pdo = $dbal->getNativeConnection();
         self::assertInstanceOf(PDO::class, $pdo);
         $queue = new AfterCommitQueue(new NullLogger());
-        $adapter = new DbalTransactionConnectionAdapter($dbal, $queue);
+        $log = new ArrayLogger();
+        $adapter = new DbalTransactionConnectionAdapter($dbal, $queue, $log);
         $this->fill($adapter);
         $steps = [];
 
@@ -535,6 +537,9 @@ final class TransactionFailureTest extends TestCase
         self::assertSame([1, 0], $this->values($adapter));
         self::assertSame(['clearing'], $steps);
         self::assertSame($throws, $thrown instanceof DomainException);
+        // The exception of the application does not say it, so the log does, once.
+        self::assertSame($throws ? [TransactionGuard::ENDED] : [], array_column($log->records, 'message'));
+        self::assertStringContainsString('may have been saved', $throws ? TransactionGuard::ENDED : $thrown->getMessage());
         self::assertFalse($queue->isInside());
     }
 
@@ -543,7 +548,8 @@ final class TransactionFailureTest extends TestCase
     {
         $dbal = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
         $queue = new AfterCommitQueue(new NullLogger());
-        $adapter = new DbalTransactionConnectionAdapter($dbal, $queue);
+        $log = new ArrayLogger();
+        $adapter = new DbalTransactionConnectionAdapter($dbal, $queue, $log);
         $cleared = false;
 
         $this->failureOf($adapter, static function () use ($queue, &$cleared): never {
@@ -555,6 +561,7 @@ final class TransactionFailureTest extends TestCase
         });
 
         self::assertFalse($cleared);
+        self::assertSame([], $log->records);
     }
 
     /**

@@ -26,6 +26,7 @@ use Middag\Framework\Exception\MiddagPersistenceException;
 use Middag\Framework\Logging\ErrorLogFallbackLogger;
 use PDO;
 use PDOException;
+use Psr\Log\LoggerInterface;
 use Throwable;
 
 /**
@@ -57,7 +58,9 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
 
     private AfterCommitQueue $afterCommit;
 
-    public function __construct(private Connection $connection, ?AfterCommitQueue $afterCommit = null)
+    private LoggerInterface $logger;
+
+    public function __construct(private Connection $connection, ?AfterCommitQueue $afterCommit = null, ?LoggerInterface $logger = null)
     {
         $pdo = $connection->getNativeConnection();
 
@@ -75,7 +78,8 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
         }
 
         $this->adapter = new PdoConnectionAdapter($pdo);
-        $this->afterCommit = $afterCommit ?? new AfterCommitQueue(new ErrorLogFallbackLogger());
+        $this->logger = $logger ?? new ErrorLogFallbackLogger();
+        $this->afterCommit = $afterCommit ?? new AfterCommitQueue($this->logger);
     }
 
     /**
@@ -272,7 +276,13 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
 
             return $result;
         } catch (Throwable $throwable) {
-            $unknown = $unknown || $this->guard->hasEnded();
+            $ended = $this->guard->hasEnded();
+            $unknown = $unknown || $ended;
+
+            // Whoever called receives the exception of the application, which does not say it.
+            if ($ended && !$throwable instanceof MiddagPersistenceException) {
+                $this->logger->error(TransactionGuard::ENDED, ['exception' => $throwable]);
+            }
 
             try {
                 $this->unwind(1);

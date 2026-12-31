@@ -36,6 +36,9 @@ use WeakMap;
  */
 final class TransactionGuard
 {
+    /** What is said when the database ended the transaction by itself. */
+    public const string ENDED = 'The database ended the transaction before its commit, so part or all of it may have been saved. Look before you do it again.';
+
     /** White space and comments, except the ones with `!`, which MySQL and MariaDB run. */
     private const string GAP = '(?>\s|/\*(?!M?!).*?\*/|--[^\n]*\n|\#[^\n]*\n)';
 
@@ -136,7 +139,7 @@ final class TransactionGuard
     public function after(): void
     {
         if ($this->open && $this->hasEnded()) {
-            $ended = new MiddagPersistenceException('The database ended the transaction before its commit, so part or all of it may have been saved. Look before you do it again.');
+            $ended = new MiddagPersistenceException(self::ENDED);
             $this->fail($ended);
 
             throw $ended;
