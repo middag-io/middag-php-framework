@@ -64,6 +64,7 @@ use Middag\Framework\Runtime\SecurityHeaders;
 use Middag\Framework\Runtime\StandaloneApp;
 use Middag\Framework\Security\Contract\SignatureVerifierInterface;
 use Middag\Framework\Security\HmacSignatureVerifier;
+use Middag\Framework\Security\UnicodePasswordHasher;
 use Middag\Framework\Shared\Util\Environment;
 use Middag\Framework\Tests\Fixtures\App\Support\GuestAuthenticator;
 use Middag\Framework\Translation\TellingTranslator;
@@ -86,7 +87,6 @@ use Symfony\Component\HttpKernel\EventListener\RouterListener;
 use Symfony\Component\HttpKernel\EventListener\ValidateRequestListener;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Mailer\Transport\TransportInterface;
-use Symfony\Component\PasswordHasher\Hasher\NativePasswordHasher;
 use Symfony\Component\PasswordHasher\PasswordHasherInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
@@ -417,7 +417,7 @@ final class StandaloneCompositionTest extends TestCase
             SecretRedactorInterface::class => DefaultSecretRedactor::class,
             ErrorReporterInterface::class => NullErrorReporter::class,
             SignatureVerifierInterface::class => HmacSignatureVerifier::class,
-            PasswordHasherInterface::class => NativePasswordHasher::class,
+            PasswordHasherInterface::class => UnicodePasswordHasher::class,
         ], json_decode((string) $response->getContent(), true));
     }
 

@@ -20,6 +20,7 @@ that already runs one has to look at.
 - **A body of another format, such as XML, is a 415 and not a 400** in a form, an `AbstractFormRequest` and `RequestPayload`, as in an `AbstractController`.
 - **A form larger than `post_max_size` is a 413.** It was a 403 of the CSRF token, or an error in each field. JSON over that size is still read.
 - **The id of a request has 32 characters, and had 16.** Make room for it where you keep it. One of another length is still valid.
+- **`PasswordHasherInterface` is bound to `UnicodePasswordHasher`,** and `NativePasswordHasher` is no more a service. Every hash that is kept still opens. In the sign-in, call `rehash()` in the place of `needsRehash()` and `hash()`: see [Password hashing](API-STABILITY.md#password-hashing).
 - **An error tool gets the cause of a recurring command that fails by hand,** and no more the `HandlerFailedException` around it. A rule of the tool that names that class changes.
 - **`middag-io/moodle` 2.0.0-rc.39 and `middag-io/wordpress` 2.0.0-rc.27 are the lowest that run with this version.** Composer refuses an earlier one. Update them together.
 

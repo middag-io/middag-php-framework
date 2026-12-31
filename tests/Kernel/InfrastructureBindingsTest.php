@@ -16,6 +16,7 @@ use Middag\Framework\Form\Contract\FormValidatorInterface;
 use Middag\Framework\Http\Client\GuardedHttpClient;
 use Middag\Framework\Http\Client\RequestIdHttpClient;
 use Middag\Framework\Kernel\FrameworkDefaults;
+use Middag\Framework\Security\UnicodePasswordHasher;
 use Middag\Framework\Tests\Fixture\Container\PublishForTestPass;
 use Middag\Framework\Translation\TranslationProbeInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -59,7 +60,7 @@ final class InfrastructureBindingsTest extends TestCase
         PublishForTestPass::publish($container, PasswordHasherInterface::class, MailerInterface::class, HttpClientInterface::class, Psr18ClientInterface::class, Psr16CacheInterface::class, CacheContract::class, TranslatorInterface::class, TranslationProbeInterface::class, FormValidatorInterface::class);
         $container->compile();
 
-        self::assertInstanceOf(NativePasswordHasher::class, $container->get(PasswordHasherInterface::class));
+        self::assertInstanceOf(UnicodePasswordHasher::class, $container->get(PasswordHasherInterface::class));
         self::assertInstanceOf(MailerInterface::class, $container->get(MailerInterface::class));
         self::assertInstanceOf(HttpClientInterface::class, $container->get(HttpClientInterface::class));
         self::assertInstanceOf(Psr18ClientInterface::class, $container->get(Psr18ClientInterface::class));

@@ -112,6 +112,7 @@ final class KernelPasses
         self::registerHookLocator($container);
         PersonalDataPass::register($container);
         $container->addCompilerPass(new ApplicationMailPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
+        $container->addCompilerPass(new OnePasswordHasherPass(), PassConfig::TYPE_BEFORE_REMOVING);
         $container->addCompilerPass(new OutsideTransactionPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
         $container->addCompilerPass(new SyntheticDecorationPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, SyntheticDecorationPass::PRIORITY);
         self::registerHttpPasses($container);

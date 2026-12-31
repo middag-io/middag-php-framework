@@ -102,7 +102,7 @@ Differences:
 
 ## Security
 
-`symfony/password-hasher` is the hasher port, with Symfony's `NativePasswordHasher` as the default, and `symfony/security-csrf` is the CSRF implementation.
+`symfony/password-hasher` is the hasher port, with `UnicodePasswordHasher` as the default, which puts the password in Unicode NFC and passes it to Symfony's `NativePasswordHasher`, and `symfony/security-csrf` is the CSRF implementation.
 
 Differences:
 

@@ -41,7 +41,8 @@ Own classes that mirror these components do not exist: no hasher interface or ha
 - The port is `Symfony\Component\PasswordHasher\PasswordHasherInterface`. The standalone default is `Symfony\Component\PasswordHasher\Hasher\NativePasswordHasher` with its own defaults (bcrypt, cost 13). The framework wires it under the interface alias and under the class name as service id.
 - The vendor class already pre-hashes. For bcrypt, when the password is longer than 72 bytes or contains a NUL byte, `hash()` and `verify()` both apply `base64_encode(hash('sha512', $password, true))` first (`NativePasswordHasher.php:80-81` and `:95-96`, identical in 7.4 and 8.1). The framework adds no code for this and does not wrap the hasher. A test proves the behaviour on both versions, so a later change in the vendor shows up in CI.
 - `PasswordHasherInterface::MAX_PASSWORD_LENGTH` is 4096 bytes. `hash()` throws `InvalidPasswordException` above it and `verify()` returns false. Every framework form and DTO that accepts a password declares `#[Assert\Length(max: PasswordHasherInterface::MAX_PASSWORD_LENGTH, countUnit: Length::COUNT_BYTES)]`. `Length` counts codepoints by default, and the hasher counts bytes, so without `countUnit` a multibyte password under 4096 codepoints could pass the 422 and still throw `InvalidPasswordException`. With bytes counted on both sides, a long input is a 422 and not an exception.
-- Authenticators call `needsRehash()` after a successful `verify()` and store the new hash when it returns true.
+- **Amendment of 2026-12-31.** The default is `Middag\Framework\Security\UnicodePasswordHasher`, which puts the text in Unicode NFC and passes the work to Symfony's class. It is a service under its own name, and the interface is an alias of it. The 4096 bytes are counted after NFC, in the hasher and in the form.
+- Authenticators call `rehash()` after a successful `verify()`, and store the hash that it answers over the one that was checked.
 - A host with its own credential store implements the same Symfony interface in its adapter, only when a real use case exists. `MigratingPasswordHasher` (a final Symfony class) is the documented way to move hashes from a host algorithm to the native one. The framework ships neither.
 - Argument order is Symfony's: `verify($hashedPassword, $plainPassword)` (the same order the framework's contract already has). The "Coming from Laravel" page says Laravel's `check($value, $hashedValue)` has the order reversed.
 
@@ -284,7 +285,7 @@ Every row runs on the 7.4 and 8.1 CI jobs. The kit classes live in `src/` `Confo
 
 | Clause | Test | State |
 |---|---|---|
-| The hasher port is Symfony's interface; the default is Symfony's `NativePasswordHasher`; the framework has no hasher type | tests/Security/PasswordHasherBindingTest | coded |
+| The hasher port is Symfony's interface; the default puts the text in NFC over Symfony's `NativePasswordHasher`, and there is one hasher in a container | tests/Security/PasswordHasherBindingTest, tests/Security/UnicodePasswordHasherTest | coded |
 | bcrypt pre-hash: a password over 72 bytes and a password with NUL verify only against themselves, in `hash()` and `verify()` | tests/Security/PasswordHasherParityTest | coded |
 | Input over 4096 bytes: `hash()` throws `InvalidPasswordException`, `verify()` is false, a DTO password field gives 422 | tests/Security/PasswordLengthLimitTest (a multibyte password counted in bytes gives 422, not `InvalidPasswordException`) | coded |
 | Authenticators call `needsRehash()` after a successful verify | tests/Security/PasswordRehashOnLoginTest (aSuccessfulLoginUpgradesAWeakHash, aFailedLoginNeverRewritesTheStoredHash, aCurrentHashIsLeftAlone) | coded |

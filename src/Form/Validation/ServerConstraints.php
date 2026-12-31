@@ -16,6 +16,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Exception;
 use LogicException;
+use Middag\Framework\Security\UnicodePasswordHasher;
 use Middag\Framework\Shared\Date\IsoDateGrammar;
 use Middag\Ui\Form\FieldConstraints;
 use Middag\Ui\Form\FieldDefinition;
@@ -130,10 +131,11 @@ final class ServerConstraints
             // *bytes* and throws. The limit belongs to the type, so every
             // password field answers 422 instead, whatever its own maxLength,
             // and it counts bytes because the hasher does: 2049 multibyte
-            // characters are 2049 codepoints but 4098 bytes.
+            // characters are 2049 codepoints but 4098 bytes. They are counted in
+            // the form that is hashed, NFC.
             FieldType::Password => [new Sequentially([
                 new Assert\Type('scalar'),
-                new Assert\Length(max: PasswordHasherInterface::MAX_PASSWORD_LENGTH, countUnit: Assert\Length::COUNT_BYTES),
+                new Assert\Length(max: PasswordHasherInterface::MAX_PASSWORD_LENGTH, normalizer: UnicodePasswordHasher::normalize(...), countUnit: Assert\Length::COUNT_BYTES),
             ])],
             FieldType::Email => [self::scalarThen(new Assert\Email())],
             FieldType::Url => [self::scalarThen(new Assert\Url(requireTld: false))],
