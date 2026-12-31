@@ -371,10 +371,10 @@ StandaloneApp::create(
 - `sendmail://` and `native://` send by a program of the same machine, and Symfony waits for it with no limit of time. When the program goes on running and does not answer, the request or the worker stops there. Put the limit in the command, here of 60 seconds:
 
   ```
-  sendmail://default?command=timeout%2060%20/usr/sbin/sendmail%20-bs
+  sendmail://default?command=timeout%2060%20/usr/sbin/sendmail%20-t%20-i
   ```
 
-  For `native://`, put it in `php.ini`: `sendmail_path = "timeout 60 /usr/sbin/sendmail -t -i"`. The system needs the program `timeout`, which Debian and Alpine have. With `-t`, a program that is stopped after it took the message may make a queue send it twice. `smtp://` has a limit already, the `default_socket_timeout` of PHP.
+  For `native://`, put it in `php.ini`: `sendmail_path = "timeout 60 /usr/sbin/sendmail -t -i"`. The system needs the program `timeout`, which Debian and Alpine have. Use `-t`, which starts one program for each message, and not `-bs`, which is what `sendmail://default` runs: that one stays open between messages, so the limit ends it while a worker still uses it, and the next message fails. A program that is stopped after it took the message may make a queue send it twice. `smtp://` has a limit already, the `default_socket_timeout` of PHP.
 - `trustedHosts` is required when `debug` is false: an untrusted `Host` header is a 400.
 - `trustedProxies` takes explicit IPs, CIDR ranges or `PRIVATE_SUBNETS`; a wildcard, `REMOTE_ADDR` or a range that covers a whole address family (any `/0`) is refused. Behind a trusted proxy, `X-Forwarded-Proto` makes `isSecure()` true, and the cookie gets `Secure`; from anyone else the header is ignored.
 - In production, a request that came in clear goes to the same address over https: 301 for a read, 308 for the rest. The browser is also told to remember it for one year (`Strict-Transport-Security`). What the server in front has to do:
