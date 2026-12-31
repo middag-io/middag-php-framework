@@ -21,14 +21,18 @@ declare(strict_types=1);
  * 1. every published version below the floor is refused, the 1.x included;
  * 2. the last one below the floor is refused by `conflict`, and by nothing else:
  *    with that line taken away, Composer accepts the same pair;
- * 3. the adapter as the root package, read as 1.0.0, is accepted. Dependabot
+ * 3. the version that is known to break, {@see BROKEN}, is refused by `conflict`:
+ *    the two above follow the floor, and do not see one that is too low;
+ * 4. the adapter as the root package, read as 1.0.0, is accepted. Dependabot
  *    reads it so, because the adapters declare no version.
  *
  * Usage: php bin/adapter-conflict.php
  */
 
 const FRAMEWORK = 'middag-io/framework';
-const ADAPTERS = ['middag-io/moodle', 'middag-io/wordpress'];
+
+/** A version of each adapter that breaks with this framework. It is a fact, so the floor does not move it. */
+const BROKEN = ['middag-io/moodle' => '2.0.0-rc.38', 'middag-io/wordpress' => '2.0.0-rc.26'];
 
 /**
  * @param array<string, mixed> $framework the composer.json of the framework to offer
@@ -92,7 +96,7 @@ $check = static function (bool $holds, string $what, string $said) use (&$failed
 $framework = json_decode((string) file_get_contents(dirname(__DIR__) . '/composer.json'), true, flags: JSON_THROW_ON_ERROR);
 unset($framework['require-dev'], $framework['scripts']);
 
-foreach (ADAPTERS as $adapter) {
+foreach (BROKEN as $adapter => $broken) {
     if (preg_match('/^>1\.0\.0 <(\S+)$/', (string) ($framework['conflict'][$adapter] ?? ''), $match) !== 1) {
         $check(false, $adapter . ' has a conflict in the form ">1.0.0 <floor"', '');
 
@@ -108,6 +112,9 @@ foreach (ADAPTERS as $adapter) {
 
     [$found, $said] = resolve($framework, ['require' => [FRAMEWORK => '2.0.0-rc.999', $adapter => '>=2.0.0-rc.1 ' . $below]]);
     $check(!$found && str_contains($said, 'conflicts with ' . $adapter), sprintf('%s %s, a candidate, is refused by the conflict', $adapter, $below), $said);
+
+    [$found, $said] = resolve($framework, ['require' => [FRAMEWORK => '2.0.0-rc.999', $adapter => $broken]]);
+    $check(!$found && str_contains($said, 'conflicts with ' . $adapter), sprintf('%s %s, known to break, is refused by the conflict', $adapter, $broken), $said);
 
     [$found, $said] = resolve($open, ['require' => [FRAMEWORK => '2.0.0-rc.999', $adapter => '>=2.0.0-rc.1 ' . $below]]);
     $check($found, sprintf('%s %s, a candidate, is accepted with no conflict', $adapter, $below), $said);
