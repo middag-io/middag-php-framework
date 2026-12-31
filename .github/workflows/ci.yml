@@ -522,6 +522,23 @@ jobs:
             exit 1
           fi
 
+  # Composer refuses this framework with an adapter that it does not run with,
+  # and by the `conflict` of composer.json. The script says each case.
+  adapter-conflict:
+    name: old adapters are refused
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Ask Composer for each pair
+        run: php bin/adapter-conflict.php
+
   # MFM-154. Reads the tree and `.domain-allowlist` and nothing else: no PHP,
   # no install, no credentials.
   source-domains:
@@ -548,7 +565,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [ci, composer-audit, php-library-check-ceiling, php-library-check-highest-81, php-library-check-lowest-84, test-cases, test-cases-database, readme-hello-world, db-matrix-gate, db-matrix, source-domains]
+    needs: [ci, composer-audit, php-library-check-ceiling, php-library-check-highest-81, php-library-check-lowest-84, test-cases, test-cases-database, readme-hello-world, adapter-conflict, db-matrix-gate, db-matrix, source-domains]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
