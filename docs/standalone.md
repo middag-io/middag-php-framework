@@ -374,7 +374,10 @@ StandaloneApp::create(
   sendmail://default?command=timeout%2060%20/usr/sbin/sendmail%20-t%20-i
   ```
 
-  For `native://`, put it in `php.ini`: `sendmail_path = "timeout 60 /usr/sbin/sendmail -t -i"`. The system needs the program `timeout`, which Debian and Alpine have. Use `-t`, which starts one program for each message, and not `-bs`, which is what `sendmail://default` runs: that one stays open between messages, so the limit ends it while a worker still uses it, and the next message fails. A program that is stopped after it took the message may make a queue send it twice. `smtp://` has a limit already, the `default_socket_timeout` of PHP.
+  For `native://`, put it in `php.ini`: `sendmail_path = "timeout 60 /usr/sbin/sendmail -t -i"`. It also changes the `mail()` of PHP. The system needs the program `timeout`, which Debian and Alpine have. `smtp://` has a limit already, the `default_socket_timeout` of PHP.
+
+  - **Use `-t`, and not `-bs`,** which is what `sendmail://default` runs. `-t` starts one program for each message. The one of `-bs` stays open between messages, and the limit counts from its start, and not from each message: it ends the program while a worker still uses it, and the next message fails.
+  - **Choose a limit well above the time that the program takes.** When the limit stops a program that had already taken the message, the send fails here and the e-mail may leave all the same. A queue then tries again, and the person receives it twice.
 - `trustedHosts` is required when `debug` is false: an untrusted `Host` header is a 400.
 - `trustedProxies` takes explicit IPs, CIDR ranges or `PRIVATE_SUBNETS`; a wildcard, `REMOTE_ADDR` or a range that covers a whole address family (any `/0`) is refused. Behind a trusted proxy, `X-Forwarded-Proto` makes `isSecure()` true, and the cookie gets `Secure`; from anyone else the header is ignored.
 - In production, a request that came in clear goes to the same address over https: 301 for a read, 308 for the rest. The browser is also told to remember it for one year (`Strict-Transport-Security`). What the server in front has to do:
