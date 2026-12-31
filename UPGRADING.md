@@ -13,6 +13,7 @@ that already runs one has to look at.
 
 - **`columns` is refused in an index and in a key of a schema descriptor.** Write `fields`. The error names the table, and comes before any table changes.
 - **`dropIndex()` always needs the columns of the index,** as its third argument, and refuses when the index with that name covers others. An index that does not exist is still not an error, and with MySQL a failure of the database now is one. In an adapter, extend `SchemaIndexConformanceTestCase`.
+- **`dropIndex()` refuses every PostgreSQL index with an expression,** such as `lower(name)`. Drop it with SQL.
 - **`htmlBootstrap` receives the page, its JSON and the request.** Take the third argument out, and write the JSON in a `<script type="application/json" data-page="app">`, where it is already safe. A closure given straight to `InertiaFactory::setHtmlBootstrap()` receives the first two.
 - **A message that a version before 2.0.0-rc.41 put in the queue is not read any more.** Run or remove the ones that wait, and the ones in the failures, before the update.
 - **The value of an entity wins over a general one, in every source.** It lost to a general one in the environment. In an adapter, `ConfigResolverConformanceTestCase` asks for `createResolverWithAFixedGeneralValue()`. **The answer changes with no error,** so list who is affected before the update, with [the script below](#settings-that-change-in-200-rc49).
@@ -21,6 +22,9 @@ that already runs one has to look at.
 - **A form larger than `post_max_size` is a 413.** It was a 403 of the CSRF token, or an error in each field. JSON over that size is still read.
 - **The id of a request has 32 characters, and had 16.** Make room for it where you keep it. One of another length is still valid.
 - **`PasswordHasherInterface` is bound to `UnicodePasswordHasher`,** and `NativePasswordHasher` is no more a service. Every hash that is kept still opens. In the sign-in, call `rehash()` in the place of `needsRehash()` and `hash()`: see [Password hashing](API-STABILITY.md#password-hashing).
+- **A `PasswordHasherInterface` that a compiler pass binds stops the container from compiling.** Bind it before the framework defaults, or wrap it: see [Password hashing](API-STABILITY.md#password-hashing).
+- **A wrong password that is not in Unicode NFC costs two slow checks.** Who limits the attempts counts on two.
+- **13 types, and the constructors of the public listeners and of `FormValueResolver`, are `@internal` now.** They work as before. Do not use them from outside: the [list](API-STABILITY.md#consumer-breaks-in-200) has the names.
 - **`#[Lock]` of Symfony 8.2 on a route is refused when the routes load.** It did nothing: no request ever waited. Take the lock in a route middleware, or in the action.
 - **A `matches` condition that the server cannot read is refused when the field is built,** with the reason. It never matched. `[\s\S]` is read now, so a condition that has it starts to match.
 - **A required field that `disabledWhen()` turns off is not asked for by the server,** as on the screen.

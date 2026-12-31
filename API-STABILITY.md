@@ -1420,9 +1420,11 @@ Session, then flash, then CSRF holds by construction, with or without an authent
 
 ### Consumer breaks in `2.0.0`
 
-Every `@api` member that this release removes or changes, and every behaviour a
-consumer can observe. The framework keeps no alias and no fallback for the old
-form.
+The `@api` members that this release removes or changes, and the behaviours that
+a consumer can observe. This list is not complete: what changed from one release
+candidate to the next is also in the sections of the candidates in
+[UPGRADING.md](UPGRADING.md#between-release-candidates-of-200). The framework
+keeps no alias and no fallback for the old form.
 
 **Removed `@api` types**
 
