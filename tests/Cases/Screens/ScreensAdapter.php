@@ -47,11 +47,11 @@ final readonly class ScreensAdapter
         PageController::$typed = $step['text'];
 
         $script = $this->pageOf(new InertiaConfiguration(), '~<script type="application/json" data-page="app">(.*?)</script>~s');
-        $attribute = $this->pageOf(new InertiaConfiguration(htmlBootstrap: static fn (array $page, string $json, string $attribute): Response => new Response("<div id=\"app\" data-page=\"{$attribute}\"></div>")), '~^<div id="app" data-page="([^"]*)"></div>$~');
+        $host = $this->pageOf(new InertiaConfiguration(htmlBootstrap: static fn (array $page, string $json, Request $request): Response => new Response("<main><script type=\"application/json\" data-page=\"app\">{$json}</script></main>")), '~^<main><script type="application/json" data-page="app">(.*?)</script></main>$~s');
 
         return [
-            'runs' => str_contains($script['html'] . $attribute['html'], '<img'),
-            'reads' => implode(' | ', array_unique([self::textOf($script['data']), self::textOf(html_entity_decode($attribute['data'], ENT_QUOTES | ENT_HTML5, 'UTF-8'))])),
+            'runs' => str_contains($script['html'] . $host['html'], '<img'),
+            'reads' => implode(' | ', array_unique([self::textOf($script['data']), self::textOf($host['data'])])),
         ];
     }
 

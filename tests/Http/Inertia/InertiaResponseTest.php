@@ -104,7 +104,7 @@ final class InertiaResponseTest extends TestCase
     public function customHtmlBootstrapClosureRendersTheDocumentResponse(): void
     {
         InertiaFactory::setHtmlBootstrap(
-            static fn (array $page, string $json, string $attr): Response => new Response('BOOTSTRAP:' . $page['component'], 200),
+            static fn (array $page, string $json): Response => new Response('BOOTSTRAP:' . $page['component'], 200),
         );
 
         // A non-Inertia GET triggers the HTML document path, which delegates to
