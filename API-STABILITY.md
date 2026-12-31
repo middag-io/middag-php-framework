@@ -1113,7 +1113,11 @@ fallback for the old form.
   `afterCommit()` is a new required method: a work runs after the outermost
   commit, or never when its part was undone. An implementer uses
   `Database\AfterCommitQueue` and extends the kit
-  `Database\Conformance\TransactionManagerConformanceTestCase`. The nesting rule is the same on
+  `Database\Conformance\TransactionManagerConformanceTestCase`. It tells the queue
+  how each boundary ended: `commit()`, `rollback()`, or `endUnknown()` when nobody
+  knows, because the server ended the transaction or the commit failed. Then no work
+  of that boundary runs, the log says so, and the cache is still cleared, also when
+  the boundary around is undone. The nesting rule is the same on
   every host: the first failure ends the whole transaction, also when the code
   caught it. Inside an open boundary a failure rethrows the same Throwable, and
   the outermost call saves nothing and throws that first failure. The kit checks
