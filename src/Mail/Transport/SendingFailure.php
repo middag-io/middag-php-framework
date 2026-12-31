@@ -29,8 +29,7 @@ final class SendingFailure
     public static function of(TransportExceptionInterface $failure): TransportExceptionInterface
     {
         if ($failure instanceof UnexpectedResponseException) {
-            $detail = 1 === preg_match('/\b[245]\.\d{1,3}\.\d{1,3}\b/', $failure->getMessage(), $status) ? ' ' . $status[0] : '';
-            $ours = new UnexpectedResponseException(\sprintf('The mail server did not take the message. It answered %d%s.', $failure->getCode(), $detail), $failure->getCode());
+            $ours = new UnexpectedResponseException('The mail server did not take the message. ' . self::answerOf($failure), $failure->getCode());
         } elseif ($failure instanceof HttpTransportException) {
             $status = self::statusOf($failure);
             $ours = new HttpTransportException(
@@ -50,6 +49,18 @@ final class SendingFailure
         }
 
         return $ours;
+    }
+
+    private static function answerOf(UnexpectedResponseException $failure): string
+    {
+        // Symfony gives the code 0 to an answer that has none, and to no answer at all.
+        if (0 === $failure->getCode()) {
+            return str_contains($failure->getMessage(), 'with message') ? 'Its answer has no code.' : 'It left with no answer.';
+        }
+
+        $detail = 1 === preg_match('/\b[245]\.\d{1,3}\.\d{1,3}\b/', $failure->getMessage(), $status) ? ' ' . $status[0] : '';
+
+        return \sprintf('It answered %d%s.', $failure->getCode(), $detail);
     }
 
     private static function statusOf(HttpTransportException $failure): ?int
