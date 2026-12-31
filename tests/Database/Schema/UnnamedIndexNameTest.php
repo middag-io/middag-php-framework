@@ -48,6 +48,24 @@ final class UnnamedIndexNameTest extends TestCase
         self::assertSame($dbal, $this->mysqlNames());
     }
 
+    #[Test]
+    public function anUnnamedIndexIsDroppedByTheNameItGot(): void
+    {
+        $dbal = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+
+        foreach ([new DbalSchemaBuilderAdapter($dbal), new SqliteSchemaBuilderAdapter(new PdoConnectionAdapter($pdo))] as $adapter) {
+            $adapter->createTable(['name' => 'jobs', 'columns' => self::COLUMNS, 'indexes' => self::INDEXES]);
+            self::assertTrue($adapter->indexExistsOnColumns('jobs', ['status']));
+
+            $adapter->dropIndex('jobs', 'IDX_A8936DC57B00651C');
+
+            self::assertFalse($adapter->indexExistsOnColumns('jobs', ['status']));
+            self::assertTrue($adapter->indexExistsOnColumns('jobs', ['id', 'status']));
+        }
+    }
+
     /**
      * @return list<string>
      */

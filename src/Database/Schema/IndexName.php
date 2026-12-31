@@ -20,8 +20,7 @@ namespace Middag\Framework\Database\Schema;
  * that the engine changes no longer matches the name the adapter computes,
  * so a later drop by name finds nothing. {@see self::fit()} keeps every name
  * under the limit deterministically, so create and drop compute the same
- * name; {@see self::dropCandidates()} also lists the names that adapters
- * stored before this rule, so those indexes can still be dropped.
+ * name.
  *
  * @internal
  */
@@ -85,27 +84,14 @@ final class IndexName
     }
 
     /**
-     * Names to try, in order, when dropping the index a descriptor calls
-     * $indexName on $tableName:
-     *
-     * 1. the fitted qualified name (what the adapters emit now);
-     * 2. the full qualified name (stored by engines without a length limit,
-     *    such as SQLite, before names were fitted);
-     * 3. the qualified name clipped to 63 bytes (what PostgreSQL stored when
-     *    it silently truncated a long name);
-     * 4. the short name (indexes added before names were table-qualified).
-     *
-     * @return list<string>
+     * The name to drop on an engine whose index names are of the whole schema:
+     * the one of {@see self::qualified()}, or $indexName itself when it is a
+     * name that {@see self::generated()} gave to an index of this table.
      */
-    public static function dropCandidates(string $tableName, string $indexName, int $maxBytes): array
+    public static function toDrop(string $tableName, string $indexName, int $maxBytes): string
     {
-        $qualified = $tableName . '_' . $indexName;
+        $generated = preg_match('/^(?:idx|uniq)_' . dechex(crc32($tableName)) . '[0-9a-f]*$/i', $indexName) === 1;
 
-        return array_values(array_unique([
-            self::fit($qualified, $maxBytes),
-            $qualified,
-            mb_strcut($qualified, 0, self::POSTGRESQL_MAX_BYTES, 'UTF-8'),
-            $indexName,
-        ]));
+        return $generated ? $indexName : self::qualified($tableName, $indexName, $maxBytes);
     }
 }

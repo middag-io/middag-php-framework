@@ -133,7 +133,7 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
             ],
             'indexes' => [
                 // Table-local name; the adapter qualifies it with the table.
-                ['name' => 'slug', 'columns' => ['slug'], 'unique' => true],
+                ['name' => 'slug', 'fields' => ['slug'], 'unique' => true],
             ],
         ]);
 
@@ -176,7 +176,7 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
                     ['name' => 'status', 'type' => 'int'],
                 ],
                 'indexes' => [
-                    ['name' => 'status', 'columns' => ['status']],
+                    ['name' => 'status', 'fields' => ['status']],
                 ],
             ]);
         }
@@ -196,7 +196,7 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
                 ['name' => 'id', 'type' => 'bigint', 'sequence' => true],
                 ['name' => 'status', 'type' => 'int'],
             ],
-            'indexes' => [['name' => 'status', 'columns' => ['status']]],
+            'indexes' => [['name' => 'status', 'fields' => ['status']]],
         ]);
 
         $adapter->dropIndex('orders', 'status');
@@ -214,52 +214,23 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
         $fitted = IndexName::qualified($table, $index, IndexName::POSTGRESQL_MAX_BYTES);
         self::assertGreaterThan(63, strlen($table . '_' . $index));
 
-        $adapter->createTable($this->longDescriptor($table, [['name' => $index, 'columns' => ['status']]]));
+        $adapter->createTable($this->longDescriptor($table, [['name' => $index, 'fields' => ['status']]]));
         self::assertSame([$fitted], $this->indexNames($pdo, $table));
 
         $adapter->dropIndex($table, $index);
         self::assertSame([], $this->indexNames($pdo, $table));
     }
 
-    public function testDropIndexDropsALongIndexStoredUnderALegacyName(): void
+    public function testDropIndexLeavesAnIndexWithAnotherName(): void
     {
-        $table = 'middag_long_table_name_for_index_limit';
-        $index = 'idx_a_rather_long_descriptor_index_name';
-        $qualified = $table . '_' . $index;
         $pdo = $this->pdo();
         $adapter = new SqliteSchemaBuilderAdapter(new PdoConnectionAdapter($pdo));
-        $adapter->createTable($this->longDescriptor($table, []));
+        $adapter->createTable($this->longDescriptor('jobs', []));
+        $pdo->exec('CREATE INDEX idx_status ON jobs (status)');
 
-        // The full name, as this adapter stored it before names were fitted.
-        $pdo->exec(sprintf('CREATE INDEX %s ON %s (status)', $qualified, $table));
-        $adapter->dropIndex($table, $index);
-        self::assertSame([], $this->indexNames($pdo, $table));
+        $adapter->dropIndex('jobs', 'idx_status');
 
-        // The name clipped to 63 bytes, as PostgreSQL silently stores it.
-        $pdo->exec(sprintf('CREATE INDEX %s ON %s (status)', substr($qualified, 0, 63), $table));
-        $adapter->dropIndex($table, $index);
-        self::assertSame([], $this->indexNames($pdo, $table));
-    }
-
-    public function testRerunningCreateTableKeepsALegacyFullNameIndexWithoutADuplicate(): void
-    {
-        $table = 'middag_long_table_name_for_index_limit';
-        $index = 'idx_a_rather_long_descriptor_index_name';
-        $qualified = $table . '_' . $index;
-        $descriptor = $this->longDescriptor($table, [['name' => $index, 'columns' => ['status']]]);
-        $pdo = $this->pdo();
-        $adapter = new SqliteSchemaBuilderAdapter(new PdoConnectionAdapter($pdo));
-
-        // An install made before names were fitted: the full name is stored.
-        $adapter->createTable($this->longDescriptor($table, []));
-
-        $pdo->exec(sprintf('CREATE INDEX %s ON %s (status)', $qualified, $table));
-
-        $adapter->createTable($descriptor);
-        self::assertSame([$qualified], $this->indexNames($pdo, $table));
-
-        $adapter->dropIndex($table, $index);
-        self::assertSame([], $this->indexNames($pdo, $table));
+        self::assertSame(['idx_status'], $this->indexNames($pdo, 'jobs'));
     }
 
     public function testDropIndexLeavesAnotherTablesIndexAlone(): void
@@ -373,7 +344,7 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
     {
         $connection = $this->capturingConnection();
         // No 'name' key → adapter falls back to a table-qualified idx_<table>_<cols> name.
-        (new SqliteSchemaBuilderAdapter($connection))->addIndex('grows', ['columns' => ['a', 'b']]);
+        (new SqliteSchemaBuilderAdapter($connection))->addIndex('grows', ['fields' => ['a', 'b']]);
 
         self::assertSame(
             ['CREATE  INDEX IF NOT EXISTS "IDX_C6FF77FDE8B7BE4371BEEFF9" ON "grows" ("a", "b")'],

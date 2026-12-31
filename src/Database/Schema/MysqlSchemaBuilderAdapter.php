@@ -16,7 +16,6 @@ use Middag\Framework\Database\Contract\ConnectionInterface;
 use Middag\Framework\Database\Contract\SchemaBuilderAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\MysqlSqlDialect;
-use Middag\Framework\Exception\MiddagPersistenceException;
 use Throwable;
 
 /**
@@ -44,6 +43,8 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
 
     public function createTable(array $descriptor): void
     {
+        DescriptorFields::check($descriptor);
+
         $table = $descriptor['name'];
         $cols = [];
         $sequenceKey = null;
@@ -59,7 +60,7 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
 
         // A sequence column owns the PRIMARY KEY (AUTO_INCREMENT must be keyed);
         // otherwise honour a composite PK declared in descriptor['keys'].
-        $primaryKey = $sequenceKey !== null ? [$sequenceKey] : $this->primaryKeyColumns($descriptor);
+        $primaryKey = $sequenceKey !== null ? [$sequenceKey] : DescriptorFields::ofPrimaryKey($descriptor);
 
         if ($primaryKey !== []) {
             $cols[] = sprintf('PRIMARY KEY (%s)', $this->quoteList($primaryKey));
@@ -67,7 +68,7 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
 
         foreach ($descriptor['indexes'] ?? [] as $idx) {
             $unique = empty($idx['unique']) ? '' : 'UNIQUE ';
-            $fields = $this->quoteList($this->indexFields($idx));
+            $fields = $this->quoteList(DescriptorFields::ofIndex($idx, (string) $table));
             $idxName = $this->indexName((string) $table, $idx);
             $cols[] = sprintf('%sINDEX %s (%s)', $unique, $this->quote($idxName), $fields);
         }
@@ -95,7 +96,7 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
     public function addIndex(string $tableName, array $index): void
     {
         $unique = empty($index['unique']) ? '' : 'UNIQUE ';
-        $fields = $this->quoteList($this->indexFields($index));
+        $fields = $this->quoteList(DescriptorFields::ofIndex($index, $tableName));
         $name = $this->indexName($tableName, $index);
         $this->connection->execute(sprintf('CREATE %sINDEX %s ON %s (%s)', $unique, $this->quote($name), $this->quote($tableName), $fields));
     }
@@ -108,8 +109,7 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
         // DROP TABLE/DATABASE), so emit the bare statement and swallow the
         // "index does not exist" error to keep the call idempotent.
         // The name is fitted to 64 bytes exactly as on create, so a long name
-        // resolves to the index createTable()/addIndex() emitted; MySQL never
-        // stored a longer name, so there is no legacy name to try.
+        // resolves to the index createTable()/addIndex() emitted.
         $name = IndexName::fit($indexName, IndexName::MYSQL_MAX_BYTES);
 
         try {
@@ -214,7 +214,7 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
             // every adapter.
             return IndexName::generated(
                 $tableName,
-                $this->indexFields($index),
+                DescriptorFields::ofIndex($index, $tableName),
                 !empty($index['unique']),
                 IndexName::POSTGRESQL_MAX_BYTES,
             );
@@ -301,65 +301,5 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
             'blob', 'binary' => 'BLOB',
             default => 'TEXT',
         };
-    }
-
-    /**
-     * Resolve index column names, tolerating both descriptor keys in use
-     * ('fields' and 'columns'). An index with no resolvable columns is a
-     * malformed descriptor: throw rather than emit a corrupt empty `()`.
-     *
-     * @param array<string, mixed> $index
-     *
-     * @return list<string>
-     *
-     * @throws MiddagPersistenceException when neither key yields columns
-     */
-    private function indexFields(array $index): array
-    {
-        $fields = $index['fields'] ?? $index['columns'] ?? [];
-        $fields = is_array($fields) ? array_values(array_map('strval', $fields)) : [];
-
-        if ($fields === []) {
-            throw new MiddagPersistenceException(sprintf(
-                'Index "%s" must declare at least one column (descriptor key "fields" or "columns").',
-                $index['name'] ?? '(unnamed)',
-            ));
-        }
-
-        return $fields;
-    }
-
-    /**
-     * Composite PRIMARY KEY columns from descriptor['keys'] (entries explicitly
-     * typed 'primary'). Returns [] when none — the caller then falls back to the
-     * sequence-derived single-column key.
-     *
-     * Only an explicit `type => 'primary'` is treated as the primary key. Other
-     * entries — foreign keys, or keys with no `type` — are skipped, so a foreign
-     * key declared without a type is never mis-emitted as a PRIMARY KEY, and a
-     * mixed/ordered keys array still yields the real primary regardless of order.
-     *
-     * @param array<string, mixed> $descriptor
-     *
-     * @return list<string>
-     */
-    private function primaryKeyColumns(array $descriptor): array
-    {
-        foreach ($descriptor['keys'] ?? [] as $key) {
-            if (!is_array($key)) {
-                continue;
-            }
-            if (($key['type'] ?? null) !== 'primary') {
-                continue;
-            }
-            $fields = $key['fields'] ?? $key['columns'] ?? [];
-            $fields = is_array($fields) ? array_values(array_map('strval', $fields)) : [];
-
-            if ($fields !== []) {
-                return $fields;
-            }
-        }
-
-        return [];
     }
 }

@@ -181,9 +181,8 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
                 ['name' => 'a', 'type' => 'int'],
                 ['name' => 'b', 'type' => 'int'],
             ],
-            // SQLite-style 'columns' key must work on the MySQL adapter too.
             'indexes' => [
-                ['name' => 'idx_demo_ab', 'columns' => ['a', 'b']],
+                ['name' => 'idx_demo_ab', 'fields' => ['a', 'b']],
             ],
         ]);
 
@@ -392,7 +391,7 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
     public function addUniqueIndexEmitsUniqueKeyword(): void
     {
         $connection = $this->capturingConnection();
-        (new MysqlSchemaBuilderAdapter($connection))->addIndex('demo', ['name' => 'uq_slug', 'columns' => ['slug'], 'unique' => true]);
+        (new MysqlSchemaBuilderAdapter($connection))->addIndex('demo', ['name' => 'uq_slug', 'fields' => ['slug'], 'unique' => true]);
 
         self::assertSame(['CREATE UNIQUE INDEX `uq_slug` ON `demo` (`slug`)'], $connection->queries);
     }
