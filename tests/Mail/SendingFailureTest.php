@@ -29,6 +29,7 @@ use Symfony\Component\Mailer\Envelope;
 use Symfony\Component\Mailer\Exception\HttpTransportException;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
+use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mailer\Transport;
 use Symfony\Component\Mailer\Transport\TransportInterface;
@@ -162,6 +163,29 @@ final class SendingFailureTest extends TestCase
         self::assertSame('The mail service gave no answer.', SendingFailure::of(new HttpTransportException(self::THEIRS, $zero))->getMessage());
     }
 
+    /**
+     * The program closes its answers and goes on reading, so Symfony always finds the end
+     * before it reads. It gives this case the code 0, which no server ever said.
+     */
+    #[Test]
+    public function aServerThatLeavesWithNoAnswerIsSaidSo(): void
+    {
+        $failure = self::failureOf(MailerFactory::transport($this->dsnOfAProgram("printf '220 test\\r\\n'; read -r hello; printf '250 ok'; exec 1>&-; cat > /dev/null", '-bs')));
+
+        self::assertInstanceOf(UnexpectedResponseException::class, $failure);
+        self::assertSame('The mail server did not take the message. It left with no answer.', $failure->getMessage());
+        self::assertSame(0, $failure->getCode());
+    }
+
+    #[Test]
+    public function anAnswerThatIsNotOfAMailServerIsSaidSo(): void
+    {
+        $failure = self::failureOf(MailerFactory::transport($this->dsnOfAProgram("printf '220 test\\r\\n'; read -r hello; printf 'bye ana@example.org\\r\\n'; cat > /dev/null", '-bs')));
+
+        self::assertSame('The mail server did not take the message. Its answer has no code.', $failure->getMessage());
+        self::assertStringContainsString('bye ana@example.org', $failure->getDebug());
+    }
+
     private static function assertOurTextIn(string $dsn, int $code): void
     {
         $theirs = self::failureOf(Transport::fromDsn($dsn));
@@ -229,6 +253,8 @@ final class SendingFailureTest extends TestCase
             chmod($this->program, 0o700);
         }
 
-        return 'sendmail://default?command=' . rawurlencode("{$this->program} {$option}");
+        // PHP starts the command in a shell. Without `exec`, the one of Debian waits beside the
+        // program with its output open, and the end of the output never arrives.
+        return 'sendmail://default?command=' . rawurlencode("exec {$this->program} {$option}");
     }
 }

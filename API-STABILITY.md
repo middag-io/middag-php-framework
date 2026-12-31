@@ -628,7 +628,7 @@ Its constructor takes the error-code table
 (`array $codeRefinements = ViolationKeyMap::DEFAULT_CODE_REFINEMENTS`, the
 public constant of the default table); a host binds its own instance under the
 id, or an alias of it, to change the keys.
-`AbstractFormRequest::useValidator()` takes the key map after the validator. The full list of changes is in
+`AbstractFormRequest::useValidator()` takes the key map after the validator. The other changes are in
 [Consumer breaks in `2.0.0`](#consumer-breaks-in-200).
 
 The translation port is Symfony's `Symfony\Contracts\Translation\TranslatorInterface`.
@@ -1420,9 +1420,11 @@ Session, then flash, then CSRF holds by construction, with or without an authent
 
 ### Consumer breaks in `2.0.0`
 
-Every `@api` member that this release removes or changes, and every behaviour a
-consumer can observe. The framework keeps no alias and no fallback for the old
-form.
+The `@api` members that this release removes or changes, and the behaviours that
+a consumer can observe. This list is not complete: what changed from one release
+candidate to the next is also in the sections of the candidates in
+[UPGRADING.md](UPGRADING.md#between-release-candidates-of-200). The framework
+keeps no alias and no fallback for the old form.
 
 **Removed `@api` types**
 
