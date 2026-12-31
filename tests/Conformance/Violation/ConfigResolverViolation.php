@@ -40,6 +40,8 @@ final class ConfigResolverViolation extends ConfigResolverConformanceTestCase im
             'anEntityScopedValueDoesNotAnswerForTheGlobalKey',
             'theOriginOfAnEntityIsTheOneOfItsOwnValue',
             'theOriginNamesTheSourcesThatLost',
+            'theValueOfAnEntityWinsOverAGeneralOneOfAnySource',
+            'aBlankValueOfAnEntityGoesBackToTheGeneralOne',
         ];
     }
 
@@ -53,6 +55,13 @@ final class ConfigResolverViolation extends ConfigResolverConformanceTestCase im
         $this->seed($key, null, $winner);
 
         return new IgnoresEntityScopeResolver(new EnvConfigResolver([strtoupper($key) => $loser]));
+    }
+
+    protected function createResolverWithAFixedGeneralValue(string $key, string $entitySlug, string $general, string $own): ConfigResolverInterface
+    {
+        $this->seed($key, null, $general);
+
+        return new IgnoresEntityScopeResolver(new EnvConfigResolver([strtoupper($key . '_' . $entitySlug) => $own]));
     }
 
     protected function seed(string $key, ?string $entitySlug, string $value): void

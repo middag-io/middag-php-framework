@@ -19,7 +19,8 @@ use Middag\Framework\Kernel\Enum\ConfigSource;
 /**
  * Default ConfigResolver for standalone deployments.
  *
- * Resolution order: $_ENV[KEY_ENTITY] → $_ENV[KEY] → in-memory overrides → default.
+ * Resolution order: $_ENV[KEY_ENTITY] → overrides[KEY_ENTITY] → $_ENV[KEY] →
+ * overrides[KEY] → default.
  *
  * Keys are uppercased and entity slugs appended as `_SLUG` suffix.
  * Suitable for 12-factor apps using dotenv or container env vars.
@@ -68,8 +69,8 @@ final readonly class EnvConfigResolver implements ConfigResolverInterface
         $names = $entitySlug !== null ? [$global . '_' . strtoupper($entitySlug), $global] : [$global];
         $found = [];
 
-        foreach ([[ConfigSource::Environment, $_ENV], [ConfigSource::File, $this->overrides]] as [$source, $values]) {
-            foreach ($names as $name) {
+        foreach ($names as $name) {
+            foreach ([[ConfigSource::Environment, $_ENV], [ConfigSource::File, $this->overrides]] as [$source, $values]) {
                 $value = $values[$name] ?? null;
 
                 if ($value !== null && ($allowEmpty || (string) $value !== '')) {

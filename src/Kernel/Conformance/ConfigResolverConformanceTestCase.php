@@ -26,7 +26,9 @@ use PHPUnit\Framework\TestCase;
  * `seed()` is called after it and writes one value the way the host's own
  * administrator or deployment would (an environment variable, a stored
  * setting). `createResolverWithTwoSources()` returns another resolver, for a key
- * that two sources hold. A clause uses a unique random key, so it never relies on an empty
+ * that two sources hold, and `createResolverWithAFixedGeneralValue()` one where
+ * the first source holds the general value and a later one the value of an
+ * entity. A clause uses a unique random key, so it never relies on an empty
  * store.
  *
  * @api
@@ -190,6 +192,52 @@ abstract class ConfigResolverConformanceTestCase extends TestCase
         $this->assertStringNotContainsString($loser, var_export($origin, true));
     }
 
+    #[Test]
+    final public function theValueOfAnEntityWinsOverAGeneralOneOfAnySource(): void
+    {
+        $key = $this->uniqueKey();
+        $general = 'general-' . bin2hex(random_bytes(6));
+        $own = 'own-' . bin2hex(random_bytes(6));
+        $resolver = $this->createResolverWithAFixedGeneralValue($key, 'br', $general, $own);
+
+        if (!$resolver instanceof ConfigResolverInterface) {
+            $resolver = $this->createResolver();
+            $this->seed($key, null, $general);
+            $this->seed($key, 'br', $own);
+            $this->assertSame($own, $resolver->get($key, 'br'));
+
+            return;
+        }
+
+        $origin = $resolver->origin($key, 'br');
+        $fixed = $resolver->origin($key);
+
+        $this->assertSame($own, $resolver->get($key, 'br'), 'The closest value wins, also over the one that the server fixes.');
+        $this->assertSame($general, $resolver->get($key), 'The general value is still the one of who has no entity.');
+        $this->assertSame($general, $resolver->get($key, 'pt'), 'The general value is still the one of an entity with none.');
+        $this->assertNotSame($fixed->source, $origin->source, 'The two values have to be in two sources.');
+        $this->assertContains($fixed->source, $origin->overridden, 'Somebody who fixed the general value has to see that it lost.');
+        $this->assertStringNotContainsString($general, var_export($origin, true));
+        $this->assertStringNotContainsString($own, var_export($origin, true));
+    }
+
+    #[Test]
+    final public function aBlankValueOfAnEntityGoesBackToTheGeneralOne(): void
+    {
+        $key = $this->uniqueKey();
+        $resolver = $this->createResolverWithAFixedGeneralValue($key, 'br', 'general', '');
+
+        if (!$resolver instanceof ConfigResolverInterface) {
+            $resolver = $this->createResolver();
+            $this->seed($key, null, 'general');
+            $this->seed($key, 'br', '');
+        }
+
+        $this->assertSame('general', $resolver->get($key, 'br', 'fallback'));
+        $this->assertSame($resolver->origin($key)->name, $resolver->origin($key, 'br')->name);
+        $this->assertSame('', $resolver->get($key, 'br', 'fallback', true), 'Where the setting accepts a blank, the one of the entity is the answer.');
+    }
+
     /**
      * A resolver over the host's configuration.
      */
@@ -207,6 +255,14 @@ abstract class ConfigResolverConformanceTestCase extends TestCase
      * that is asked later. Null only for a host with a single source.
      */
     abstract protected function createResolverWithTwoSources(string $key, string $winner, string $loser): ?ConfigResolverInterface;
+
+    /**
+     * A resolver over a configuration where the source that is asked first holds
+     * the general value `$general`, as a server that fixes it, and a later one
+     * holds `$own`, the value of `$entitySlug`. An empty `$own` is stored empty.
+     * Null only for a host with a single source.
+     */
+    abstract protected function createResolverWithAFixedGeneralValue(string $key, string $entitySlug, string $general, string $own): ?ConfigResolverInterface;
 
     private function uniqueKey(): string
     {

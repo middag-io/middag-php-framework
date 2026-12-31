@@ -16,6 +16,7 @@ use Middag\Framework\Kernel\Bootstrap\EnvConfigResolver;
 use Middag\Framework\Kernel\ConfigOrigin;
 use Middag\Framework\Kernel\Enum\ConfigSource;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -99,6 +100,52 @@ final class EnvConfigResolverTest extends TestCase
         }
 
         self::assertEquals(new ConfigOrigin(ConfigSource::File, 'MFW_RETRIES'), $resolver->origin('mfw_retries'));
+    }
+
+    /**
+     * @param array<string, string> $environment
+     * @param array<string, string> $file
+     */
+    #[Test]
+    #[DataProvider('whereTheValueIs')]
+    public function theClosestValueWinsWhateverItsSource(array $environment, array $file, string $value, ConfigOrigin $origin): void
+    {
+        $before = $_ENV;
+        $_ENV = $environment + $_ENV;
+
+        try {
+            $resolver = new EnvConfigResolver($file);
+
+            self::assertSame($value, $resolver->get('mfw_retries', 'br', 'fallback'));
+            self::assertEquals($origin, $resolver->origin('mfw_retries', 'br'));
+        } finally {
+            $_ENV = $before;
+        }
+    }
+
+    /**
+     * The four places of a value, and which one answers for the entity.
+     *
+     * @return iterable<string, array{array<string, string>, array<string, string>, string, ConfigOrigin}>
+     */
+    public static function whereTheValueIs(): iterable
+    {
+        $entity = 'MFW_RETRIES_BR';
+        $general = 'MFW_RETRIES';
+
+        yield 'everywhere' => [[$entity => '1', $general => '3'], [$entity => '2', $general => '4'], '1', new ConfigOrigin(ConfigSource::Environment, $entity, [ConfigSource::File])];
+
+        yield 'entity in the file, general in the environment' => [[$general => '3'], [$entity => '2'], '2', new ConfigOrigin(ConfigSource::File, $entity, [ConfigSource::Environment])];
+
+        yield 'entity in the file, general in the two' => [[$general => '3'], [$entity => '2', $general => '4'], '2', new ConfigOrigin(ConfigSource::File, $entity, [ConfigSource::Environment])];
+
+        yield 'entity in the environment, general in the file' => [[$entity => '1'], [$general => '4'], '1', new ConfigOrigin(ConfigSource::Environment, $entity, [ConfigSource::File])];
+
+        yield 'only the general one, in the two' => [[$general => '3'], [$general => '4'], '3', new ConfigOrigin(ConfigSource::Environment, $general, [ConfigSource::File])];
+
+        yield 'a blank one of the entity' => [[$general => '3'], [$entity => ''], '3', new ConfigOrigin(ConfigSource::Environment, $general)];
+
+        yield 'nowhere' => [[], [], 'fallback', new ConfigOrigin(ConfigSource::Default)];
     }
 
     #[Test]

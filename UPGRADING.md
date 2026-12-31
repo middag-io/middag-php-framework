@@ -14,7 +14,38 @@ that already runs one has to look at.
 - **`columns` is refused in an index and in a key of a schema descriptor.** Write `fields`. The error names the table, and comes before any table changes.
 - **`htmlBootstrap` receives the page, its JSON and the request.** Take the third argument out, and write the JSON in a `<script type="application/json" data-page="app">`, where it is already safe. A closure given straight to `InertiaFactory::setHtmlBootstrap()` receives the first two.
 - **A message that a version before 2.0.0-rc.41 put in the queue is not read any more.** Run or remove the ones that wait, and the ones in the failures, before the update.
+- **The value of an entity wins over a general one, in every source.** It lost to a general one in the environment. In an adapter, `ConfigResolverConformanceTestCase` asks for `createResolverWithAFixedGeneralValue()`. **The answer changes with no error,** so list who is affected before the update, with [the script below](#settings-that-change-in-200-rc49).
 - **`middag-io/moodle` 2.0.0-rc.39 and `middag-io/wordpress` 2.0.0-rc.27 are the lowest that run with this version.** Composer refuses an earlier one. Update them together.
+
+#### Settings that change in 2.0.0-rc.49
+
+For an application with no host that gives values to `EnvConfigResolver`. The adapters have
+a list of their own.
+
+Save the script in the project, put in `$file` the values that the application gives to
+`EnvConfigResolver`, and run it **with the version that is installed today** and with the
+environment of the server:
+
+```php
+<?php
+
+// Fill $_ENV here as the application does, for example from a .env file.
+$file = []; // the values given to EnvConfigResolver
+
+foreach ($file as $name => $own) {
+    for ($end = strrpos($name, '_'); $end; $end = strrpos(substr($name, 0, $end), '_')) {
+        $general = substr($name, 0, $end);
+
+        if (isset($_ENV[$general]) && ($_ENV[$name] ?? '') === '' && $own !== $_ENV[$general]) {
+            echo $name, ' wins over ', $general, in_array('', [$own, $_ENV[$general]], true) ? ', only where the setting accepts a blank' : '', PHP_EOL;
+        }
+    }
+}
+```
+
+It says the names and never the values. It may name too much: `PAYMENT_KEY_MODE` looks like
+the entity `mode` of `PAYMENT_KEY`. To keep the general value for an entity, take its own
+value out of the file, or put the variable of that entity in the environment.
 
 ### To 2.0.0-rc.48
 
