@@ -123,6 +123,11 @@ final class UnicodePasswordHasherTest extends TestCase
 
         yield '4104 after NFC, and 1368 as typed' => [str_repeat("\u{1D160}", 342), false];
 
+        // One syllable of Hangul, in three characters of 3 bytes, becomes one of 3.
+        yield '4095 after NFC, and 12285 as typed' => [str_repeat("\u{1100}\u{1161}\u{11A8}", 1365), true];
+
+        yield '4098 after NFC, and 12294 as typed' => [str_repeat("\u{1100}\u{1161}\u{11A8}", 1366), false];
+
         yield 'over the limit before NFC' => [str_repeat('a', 12289), false];
     }
 
