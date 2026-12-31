@@ -38,8 +38,8 @@ foreach ($file as $name => $own) {
     for ($end = strrpos($name, '_'); $end; $end = strrpos(substr($name, 0, $end), '_')) {
         $general = substr($name, 0, $end);
 
-        if (($_ENV[$general] ?? '') !== '' && ($_ENV[$name] ?? '') === '' && $own !== $_ENV[$general]) {
-            echo $name, ' wins over ', $general, $own === '' ? ', only where the setting accepts a blank' : '', PHP_EOL;
+        if (isset($_ENV[$general]) && ($_ENV[$name] ?? '') === '' && $own !== $_ENV[$general]) {
+            echo $name, ' wins over ', $general, in_array('', [$own, $_ENV[$general]], true) ? ', only where the setting accepts a blank' : '', PHP_EOL;
         }
     }
 }
