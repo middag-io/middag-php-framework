@@ -27,7 +27,8 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * router (32), so a route that does not exist is still a 404.
  *
  * Only a form is refused by PHP. A body of JSON over the same limit arrives whole, and
- * is read as any other (measured in PHP 8.4.29, and proven by a test in each version).
+ * is read as any other: measured with PHP-FPM and Apache, in PHP 8.5.14 and 8.6.1. The
+ * built-in server of PHP 8.6 answers 413 by itself, to any body.
  *
  * @internal
  */

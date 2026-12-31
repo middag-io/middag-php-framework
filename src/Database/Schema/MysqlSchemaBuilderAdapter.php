@@ -111,12 +111,14 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
         // resolves to the index createTable()/addIndex() emitted.
         $name = IndexName::fit($indexName, IndexName::MYSQL_MAX_BYTES);
 
-        $found = $this->connection->fetch(
-            'SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ? LIMIT 1',
+        $rows = $this->connection->fetchAll(
+            'SELECT column_name AS column_name FROM information_schema.statistics '
+            . 'WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ? ORDER BY seq_in_index',
             [$tableName, $name],
         );
 
-        if ($found !== null) {
+        if ($rows !== []) {
+            DescriptorFields::refuseAnotherIndex($tableName, $indexName, $fields, array_column($rows, 'column_name'));
             $this->connection->execute(sprintf('DROP INDEX %s ON %s', $this->quote($name), $this->quote($tableName)));
         }
     }

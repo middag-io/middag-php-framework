@@ -124,6 +124,9 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
         $name = IndexName::toDrop($tableName, $indexName, IndexName::POSTGRESQL_MAX_BYTES);
 
         if ($this->indexBelongsTo($tableName, $name)) {
+            $columns = $this->connection->fetchAll(sprintf('PRAGMA index_info(%s)', $this->quote($name)));
+            usort($columns, static fn (array $a, array $b): int => $a['seqno'] <=> $b['seqno']);
+            DescriptorFields::refuseAnotherIndex($tableName, $indexName, $fields, array_column($columns, 'name'));
             $this->connection->execute(sprintf('DROP INDEX IF EXISTS %s', $this->quote($name)));
         }
     }

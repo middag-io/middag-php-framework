@@ -997,8 +997,9 @@ The decisions and their tests are in
   is a 415, by every way of reading: an `AbstractController`, a form, an
   `AbstractFormRequest`, `RequestPayload` and `#[MapRequestPayload]`. A form that PHP
   refused for its size (`post_max_size`) is a 413, before the CSRF token is asked,
-  since PHP gives no field of it. PHP does not refuse JSON for its size: it warns, and
-  the body arrives whole (measured in PHP 8.4.29). What the
+  since PHP gives no field of it. PHP does not refuse JSON for its size: the
+  body arrives whole (measured with PHP-FPM and Apache, in PHP 8.5.14 and 8.6.1). Only the
+  built-in server of PHP 8.6, which is for development, refuses any body by itself. What the
   web server refuses never gets to the application, and has the answer of the
   server. A body that is not valid JSON raises a `JsonException`, which is a
   `RequestExceptionInterface`, and the kernel answers `400 Bad Request` with

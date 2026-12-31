@@ -19,7 +19,7 @@ use Middag\Framework\Database\Schema\SqliteSchemaBuilderAdapter;
 use PDO;
 
 /**
- * A host that fails for an index that does not exist, and guesses its columns.
+ * A host that fails for an index that does not exist, and drops by the name alone.
  *
  * @internal
  */
@@ -27,7 +27,11 @@ final class SchemaIndexViolation extends SchemaIndexConformanceTestCase implemen
 {
     public static function brokenClauses(): array
     {
-        return ['toDropAnIndexThatDoesNotExistIsNotAnError', 'toDropAnIndexWithoutItsColumnsIsRefused'];
+        return [
+            'toDropAnIndexThatDoesNotExistIsNotAnError',
+            'toDropAnIndexWithoutItsColumnsIsRefused',
+            'theNameOfOneIndexWithTheColumnsOfAnotherDropsNoneByMistake',
+        ];
     }
 
     protected function createAdapter(): SchemaBuilderAdapterInterface

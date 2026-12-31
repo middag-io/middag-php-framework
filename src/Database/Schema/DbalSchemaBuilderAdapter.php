@@ -135,6 +135,16 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
         $name = IndexName::toDrop($tableName, $indexName, IndexName::POSTGRESQL_MAX_BYTES);
 
         if ($current->hasIndex($name)) {
+            DescriptorFields::refuseAnotherIndex(
+                $tableName,
+                $indexName,
+                $fields,
+                array_map(
+                    static fn (IndexedColumn $column): string => $column->getColumnName()->getIdentifier()->getValue(),
+                    $current->getIndex($name)->getIndexedColumns(),
+                ),
+                $this->connection->getDatabasePlatform() instanceof PostgreSQLPlatform,
+            );
             $schemaManager->alterTable(new TableDiff($current, droppedIndexes: [$current->getIndex($name)]));
         }
     }

@@ -68,8 +68,12 @@ interface SchemaBuilderAdapterInterface
     /**
      * Drop an index from an existing table.
      *
-     * One adapter finds the index by its name and another by its columns (Moodle
-     * gives its own names), so the two are always needed, and are of the same index.
+     * The name and the columns are always needed, and are of the same index:
+     *
+     * - An adapter that finds the index by its name compares the columns, their names
+     *   and their order, and refuses before it drops anything when they are others.
+     * - An adapter of a host that gives its own names, such as Moodle, cannot check the
+     *   name. It finds the index by the columns, and ignores the name.
      *
      * An index that does not exist is not an error: a migration that stopped in the
      * middle runs again. A failure of the database is one.
@@ -78,7 +82,7 @@ interface SchemaBuilderAdapterInterface
      * @param string       $indexName index name to drop, as the descriptor says it
      * @param list<string> $fields    the columns that the index covers, in their order
      *
-     * @throws MiddagPersistenceException when $fields is empty
+     * @throws MiddagPersistenceException when $fields is empty, or when the index with that name covers other columns
      */
     public function dropIndex(string $tableName, string $indexName, array $fields): void;
 

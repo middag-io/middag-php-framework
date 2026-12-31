@@ -68,6 +68,34 @@ abstract class SchemaIndexConformanceTestCase extends TestCase
         });
     }
 
+    /** With the name of one index and the columns of another, one of the two is wrong. */
+    #[Test]
+    final public function theNameOfOneIndexWithTheColumnsOfAnotherDropsNoneByMistake(): void
+    {
+        $this->withATable(function (SchemaBuilderAdapterInterface $adapter, string $table): void {
+            $refused = false;
+
+            try {
+                $adapter->dropIndex($table, 'kit_state', ['owner', 'state']);
+            } catch (MiddagPersistenceException) {
+                $refused = true;
+            }
+
+            $this->assertTrue($adapter->indexExistsOnColumns($table, ['state']), 'The columns say another index.');
+            $this->assertSame(!$this->hostNamesTheIndexes(), $refused);
+            $this->assertSame($refused, $adapter->indexExistsOnColumns($table, ['owner', 'state']));
+        });
+    }
+
+    /**
+     * Whether the host gives its own names to the indexes, as Moodle does. Then the
+     * adapter finds an index only by its columns, and cannot check the name.
+     */
+    protected function hostNamesTheIndexes(): bool
+    {
+        return false;
+    }
+
     abstract protected function createAdapter(): SchemaBuilderAdapterInterface;
 
     /**

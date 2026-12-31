@@ -122,6 +122,11 @@ final class StandaloneAppHttpTest extends TestCase
 
         self::assertSame(413, $this->request('small-form', 'POST', '/write', $json, $large)['status']);
         self::assertSame(403, $this->request('small-form', 'POST', '/write', $json, 'a=1')['status']);
+
+        if (self::theServerOfPhpRefusesByItself()) {
+            return;
+        }
+
         self::assertSame(403, $this->request('small-form', 'POST', '/write', [...$json, 'Content-Type: application/json'], '{"' . $large . '":1}')['status'], 'PHP does not refuse JSON');
         self::assertSame(404, $this->request('small-form', 'POST', '/nowhere', $json, $large)['status']);
     }
@@ -132,10 +137,18 @@ final class StandaloneAppHttpTest extends TestCase
     {
         $form = 'a=' . str_repeat('x', 2048);
         $json = json_encode(['a' => str_repeat('x', 2048)], \JSON_THROW_ON_ERROR);
+        $type = ['Content-Type: application/json'];
+        self::assertSame(1, json_decode($this->request('php-alone', 'POST', '/', [], 'a=1')['body'], true, 512, \JSON_THROW_ON_ERROR)['fields']);
+
+        if (self::theServerOfPhpRefusesByItself()) {
+            self::assertSame(413, $this->request('php-alone', 'POST', '/', [], $form)['status']);
+            self::assertSame(413, $this->request('php-alone', 'POST', '/', $type, $json)['status']);
+
+            return;
+        }
 
         self::assertSame(0, json_decode($this->request('php-alone', 'POST', '/', [], $form)['body'], true, 512, \JSON_THROW_ON_ERROR)['fields']);
-        self::assertSame(1, json_decode($this->request('php-alone', 'POST', '/', [], 'a=1')['body'], true, 512, \JSON_THROW_ON_ERROR)['fields']);
-        self::assertSame(\strlen($json), json_decode($this->request('php-alone', 'POST', '/', ['Content-Type: application/json'], $json)['body'], true, 512, \JSON_THROW_ON_ERROR)['body']);
+        self::assertSame(\strlen($json), json_decode($this->request('php-alone', 'POST', '/', $type, $json)['body'], true, 512, \JSON_THROW_ON_ERROR)['body']);
     }
 
     #[Test]
@@ -214,6 +227,15 @@ final class StandaloneAppHttpTest extends TestCase
         self::assertNotNull($xsrf, 'the XSRF cookie is sent under the name the application gave');
         self::assertMatchesRegularExpression('/;\s*path=\//i', $xsrf);
         self::assertNull($this->cookie($response, 'XSRF-TOKEN'), 'and not under the default name');
+    }
+
+    /**
+     * From PHP 8.6 the built-in server answers 413 to any body over the limit, before
+     * the script. PHP-FPM and Apache do not: they give what PHP 8.5 gives.
+     */
+    private static function theServerOfPhpRefusesByItself(): bool
+    {
+        return \PHP_VERSION_ID >= 80600;
     }
 
     /**

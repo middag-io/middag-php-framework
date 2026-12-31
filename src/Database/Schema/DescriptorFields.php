@@ -72,6 +72,36 @@ final class DescriptorFields
     }
 
     /**
+     * Refuses to drop the index that was found under a name when it is not over the
+     * columns that were said: one of the two is wrong, and nobody knows which.
+     *
+     * Only the names of the columns and their order are compared. How much of a column
+     * the index covers does not count.
+     *
+     * @param list<string>      $fields what the caller said
+     * @param list<null|string> $found  what the database has; null for an expression
+     * @param bool              $exact  whether the case of a name counts in this database
+     *
+     * @throws MiddagPersistenceException
+     */
+    public static function refuseAnotherIndex(string $table, string $index, array $fields, array $found, bool $exact = false): void
+    {
+        $fold = static fn (?string $name): ?string => $exact || $name === null ? $name : strtolower($name);
+
+        if (array_map($fold, $fields) === array_map($fold, $found)) {
+            return;
+        }
+
+        throw new MiddagPersistenceException(sprintf(
+            'The index "%s" of the table "%s" covers (%s), and not (%s): nothing was dropped.',
+            $index,
+            $table,
+            implode(', ', array_map(static fn (?string $name): string => $name ?? 'an expression', $found)),
+            implode(', ', $fields),
+        ));
+    }
+
+    /**
      * The columns of the composite PRIMARY KEY, or an empty list when no key is
      * typed `primary`.
      *
