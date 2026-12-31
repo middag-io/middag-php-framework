@@ -93,7 +93,7 @@ final class SendingFailureTest extends TestCase
         array_map(self::assertSaysNothingOfTheMessage(...), $logger->errors);
     }
 
-    /** @param null|'leaves'|'no-login' $mode null when nobody is at the port */
+    /** @param null|'no-login' $mode null when nobody is at the port */
     #[Test]
     #[DataProvider('serversThatFail')]
     public function theErrorOfOneMailServerHasOurText(?string $mode, int $code): void
@@ -108,19 +108,11 @@ final class SendingFailureTest extends TestCase
         $dsn = 'smtp://shop-user:shop-word@127.0.0.1:' . $port;
 
         try {
-            $theirs = self::failureOf(Transport::fromDsn($dsn));
-            $failure = self::failureOf(MailerFactory::transport($dsn));
+            self::assertOurTextIn($dsn, $code);
         } finally {
             $server?->stop();
             unlink($log);
         }
-
-        self::assertSame(TransportException::class, $failure::class);
-        self::assertSame($theirs::class, $failure::class);
-        self::assertSame([$code, $code], [$theirs->getCode(), $failure->getCode()]);
-        self::assertSame('The message was not sent: the mail transport failed.', $failure->getMessage());
-        self::assertNotInstanceOf(Throwable::class, $failure->getPrevious());
-        self::assertStringContainsString($theirs->getMessage(), $failure->getDebug());
     }
 
     /**
@@ -130,9 +122,18 @@ final class SendingFailureTest extends TestCase
     {
         yield 'it refuses the user' => ['no-login', 535];
 
-        yield 'it leaves in the middle' => ['leaves', 0];
-
         yield 'nobody is at the port' => [null, 0];
+    }
+
+    /**
+     * A program that speaks SMTP, and ends when the message begins. Over a socket, the
+     * error of Symfony depends on whether the end arrives before it starts to read. A
+     * pipe says that it ended only to who reads it, so here it is always the same one.
+     */
+    #[Test]
+    public function theErrorOfOneThatLeavesInTheMiddleHasOurText(): void
+    {
+        self::assertOurTextIn($this->dsnOfAProgram("printf '220 test\\r\\n'; read -r hello; printf '250 ok\\r\\n'; read -r from; exit 0", '-bs'), 0);
     }
 
     #[Test]
@@ -159,6 +160,19 @@ final class SendingFailureTest extends TestCase
         $zero = $this->createStub(ResponseInterface::class);
         $zero->method('getStatusCode')->willReturn(0);
         self::assertSame('The mail service gave no answer.', SendingFailure::of(new HttpTransportException(self::THEIRS, $zero))->getMessage());
+    }
+
+    private static function assertOurTextIn(string $dsn, int $code): void
+    {
+        $theirs = self::failureOf(Transport::fromDsn($dsn));
+        $failure = self::failureOf(MailerFactory::transport($dsn));
+
+        self::assertSame(TransportException::class, $failure::class);
+        self::assertSame($theirs::class, $failure::class);
+        self::assertSame([$code, $code], [$theirs->getCode(), $failure->getCode()]);
+        self::assertSame('The message was not sent: the mail transport failed.', $failure->getMessage());
+        self::assertNotInstanceOf(Throwable::class, $failure->getPrevious());
+        self::assertStringContainsString($theirs->getMessage(), $failure->getDebug());
     }
 
     private static function assertSaysNothingOfTheMessage(Throwable $failure): void
@@ -200,16 +214,21 @@ final class SendingFailureTest extends TestCase
     /** A program in the place of `sendmail`, which repeats the message in its error. */
     private function dsnOfAProgramThatFails(): string
     {
+        return $this->dsnOfAProgram("cat > /dev/null\necho '" . self::THEIRS . "' >&2\nexit 67", '-t');
+    }
+
+    private function dsnOfAProgram(string $script, string $option): string
+    {
         if (!\function_exists('proc_open') || \DIRECTORY_SEPARATOR !== '/') {
             self::markTestSkipped('It needs proc_open and a shell.');
         }
 
         if ($this->program === '') {
             $this->program = (string) tempnam(sys_get_temp_dir(), 'mfw-sendmail-');
-            file_put_contents($this->program, "#!/bin/sh\ncat > /dev/null\necho '" . self::THEIRS . "' >&2\nexit 67\n");
+            file_put_contents($this->program, "#!/bin/sh\n{$script}\n");
             chmod($this->program, 0o700);
         }
 
-        return 'sendmail://default?command=' . rawurlencode($this->program . ' -t');
+        return 'sendmail://default?command=' . rawurlencode("{$this->program} {$option}");
     }
 }
