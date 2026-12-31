@@ -161,9 +161,10 @@ A type that is tried again and says nothing about a lost delivery is named once 
 
 A queue offers a message again when its delivery takes longer than the queue allows (`redeliver_timeout` on `doctrine://`, 1 hour by default).
 
-**Where PHP has `pcntl`, there is nothing to do.** `messenger:consume` renews the message at each 60 seconds while its handler runs, and stops when the total time of the type is over ([`#[Delivery]`](decisions/FW-008-command-bus-async-job-model.md)). Work shorter than a minute never receives the signal. Two things to know:
+**Where PHP has `pcntl`, there is nothing to do.** `messenger:consume` renews the message at each 60 seconds while its handler runs, and stops when the total time of the type is over ([`#[Delivery]`](decisions/FW-008-command-bus-async-job-model.md)). Work shorter than a minute never receives the signal. Three things to know:
 
 - PHP attends to the signal between two instructions. One call that blocks for longer than `redeliver_timeout`, such as one query of 2 hours, is not renewed meanwhile.
+- An e-mail sent by a local program (`sendmail://`, `native://`) is one of those calls, and it has no limit of its own. A program that does not answer holds the worker, which does not even attend to `SIGTERM`. [Put a limit in the command](standalone.md#9-production).
 - The signal ends the wait that is open at that second, and never a work that waits for nothing. A call to another system, a query and a file written with no lock do not see it.
 
   | The handler waits in | What it sees | What to do |
