@@ -16,6 +16,9 @@ use Middag\Framework\Bus\Context\UserContextStamp;
 use Middag\Framework\Http\Security\AccessDefault;
 use Middag\Framework\Kernel\Container\TestServiceContainerPass;
 use Middag\Framework\Kernel\Facade\AbstractFacade;
+use Middag\Framework\Logging\LogTrace;
+use Middag\Framework\Logging\Redactor\DefaultSecretRedactor;
+use Middag\Framework\Logging\Redactor\ThrowableTextRedactor;
 use Middag\Framework\Observability\ErrorReports;
 use Middag\Framework\Observability\SentryErrorReporter;
 use Middag\Framework\Persistence\Model;
@@ -37,12 +40,16 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use Sentry\ClientBuilder;
+use Symfony\Component\Console\Event\ConsoleErrorEvent;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\Exception\UnrecoverableMessageHandlingException;
 use Symfony\Component\Messenger\MessageBusInterface;
 
@@ -136,6 +143,26 @@ final class StandaloneErrorReportsTest extends TestCase
         self::assertCount(1, RecordingReporter::$reports);
         self::assertSame([UnrecoverableMessageHandlingException::class, 'refused'], \array_slice(RecordingReporter::$reports[0], 0, 2));
         self::assertSame('work_failed', RecordingReporter::$reports[0][2]['error']['code']);
+    }
+
+    /** By hand, `middag:recurring:run` ends with the error of the bus around the cause. */
+    #[Test]
+    public function oneFailureIsTheSameByHandAndByTheSchedule(): void
+    {
+        $services = $this->app([ReportingModule::class], 'MaintenanceApp')->container()->get(TestServiceContainerPass::ID);
+        self::assertInstanceOf(ContainerInterface::class, $services);
+        $trace = $services->get(LogTrace::class);
+        self::assertInstanceOf(LogTrace::class, $trace);
+        $reports = new ErrorReports(static fn (): RecordingReporter => new RecordingReporter(), $trace, new ThrowableTextRedactor(new DefaultSecretRedactor()), new NullLogger());
+        $failure = new HandlerFailedException(new Envelope(new Note(1)), [new RuntimeException('busy')]);
+
+        $reports->ofWorkWithNoWorker($failure);
+        $reports->ofCommand(new ConsoleErrorEvent(new ArrayInput([]), new NullOutput(), $failure));
+
+        self::assertSame(
+            [[RuntimeException::class, 'busy', 'work_failed'], [RuntimeException::class, 'busy', 'command_failed']],
+            array_map(static fn (array $report): array => [$report[0], $report[1], $report[2]['error']['code']], RecordingReporter::$reports),
+        );
     }
 
     #[Test]

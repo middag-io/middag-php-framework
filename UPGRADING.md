@@ -15,6 +15,8 @@ that already runs one has to look at.
 - **`htmlBootstrap` receives the page, its JSON and the request.** Take the third argument out, and write the JSON in a `<script type="application/json" data-page="app">`, where it is already safe. A closure given straight to `InertiaFactory::setHtmlBootstrap()` receives the first two.
 - **A message that a version before 2.0.0-rc.41 put in the queue is not read any more.** Run or remove the ones that wait, and the ones in the failures, before the update.
 - **The value of an entity wins over a general one, in every source.** It lost to a general one in the environment. In an adapter, `ConfigResolverConformanceTestCase` asks for `createResolverWithAFixedGeneralValue()`. **The answer changes with no error,** so list who is affected before the update, with [the script below](#settings-that-change-in-200-rc49).
+- **`messenger:failed:retry <id>` with no terminal repeats nothing without `--force`,** and ends with 3. A script that repeats by itself passes `--force`.
+- **An error tool gets the cause of a recurring command that fails by hand,** and no more the `HandlerFailedException` around it. A rule of the tool that names that class changes.
 - **`middag-io/moodle` 2.0.0-rc.39 and `middag-io/wordpress` 2.0.0-rc.27 are the lowest that run with this version.** Composer refuses an earlier one. Update them together.
 
 #### Settings that change in 2.0.0-rc.49

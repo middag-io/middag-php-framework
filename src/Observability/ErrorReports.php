@@ -118,7 +118,7 @@ final class ErrorReports implements EventSubscriberInterface
     public function ofCommand(ConsoleErrorEvent $event): void
     {
         if (!$event->getError() instanceof ConsoleException && self::WRONG_CALL !== $event->getExitCode()) {
-            $this->report($event->getError(), self::COMMAND_FAILED, $this->trace());
+            $this->report(self::cause($event->getError()), self::COMMAND_FAILED, $this->trace());
         }
     }
 
@@ -135,8 +135,7 @@ final class ErrorReports implements EventSubscriberInterface
      */
     public function ofWorkWithNoWorker(Throwable $error): void
     {
-        // The wrapper has the same class for every failure, and a tool groups by class.
-        $this->report($error instanceof HandlerFailedException ? $error->getPrevious() ?? $error : $error, self::WORK_FAILED, $this->trace());
+        $this->report(self::cause($error), self::WORK_FAILED, $this->trace());
     }
 
     /**
@@ -161,6 +160,14 @@ final class ErrorReports implements EventSubscriberInterface
         if ($reporter instanceof SentryErrorReporter && !$reporter->hasDestination()) {
             $this->logger->warning('[boot] The error reports go nowhere: SentryErrorReporter is bound, and Sentry has no DSN. Call Sentry\init() with one before the application starts, or set SENTRY_DSN.');
         }
+    }
+
+    /**
+     * The wrapper of the bus has the same class for every failure, and a tool groups by class.
+     */
+    private static function cause(Throwable $error): Throwable
+    {
+        return $error instanceof HandlerFailedException ? $error->getPrevious() ?? $error : $error;
     }
 
     /**

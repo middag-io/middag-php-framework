@@ -31,6 +31,10 @@ use Throwable;
  * nothing, says so, and answers {@see RunRecurringCommand::ALREADY_RUNNING}; the message
  * stays in the failures as it was, and the ones after it in the same call wait too.
  *
+ * With an id, no terminal and no `--force` it repeats nothing, and answers
+ * {@see self::NOT_CONFIRMED}: Symfony asks what to do with the message, and takes
+ * "retry" when nobody can answer.
+ *
  * Every option and argument is Symfony's, and so is the constructor.
  *
  * @internal
@@ -38,6 +42,9 @@ use Throwable;
 #[AsCommand(name: 'messenger:failed:retry', description: 'Retry one or more messages from the failure transport')]
 final class RetryFailedMessagesCommand extends FailedMessagesRetryCommand
 {
+    /** The exit code when nobody could say what to do with the message, and nothing was done. */
+    public const int NOT_CONFIRMED = 3;
+
     private ?RecurringCommandCatalog $catalog = null;
 
     private ?RecurringTurnInterface $turn = null;
@@ -53,6 +60,12 @@ final class RetryFailedMessagesCommand extends FailedMessagesRetryCommand
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
+        if ($input->getArgument('id') !== [] && !$input->getOption('force') && !$input->isInteractive()) {
+            $this->sayError($output, 'Nobody can answer here, so nothing was repeated: confirm with --force.');
+
+            return self::NOT_CONFIRMED;
+        }
+
         if (!$this->catalog instanceof RecurringCommandCatalog || !$this->turn instanceof RecurringTurnInterface || !$this->events instanceof EventDispatcherInterface) {
             return parent::execute($input, $output);
         }
@@ -69,12 +82,17 @@ final class RetryFailedMessagesCommand extends FailedMessagesRetryCommand
                 throw $taken;
             }
 
-            ($output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output)->writeln(\sprintf('<error>%s</error>', OutputFormatter::escape($taken->getMessage())));
+            $this->sayError($output, $taken->getMessage());
 
             return RunRecurringCommand::ALREADY_RUNNING;
         } finally {
             $this->events->removeSubscriber($turns);
             $turns->release();
         }
+    }
+
+    private function sayError(OutputInterface $output, string $why): void
+    {
+        ($output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output)->writeln(\sprintf('<error>%s</error>', OutputFormatter::escape($why)));
     }
 }

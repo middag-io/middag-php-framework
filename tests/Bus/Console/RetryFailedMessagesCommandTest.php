@@ -117,6 +117,36 @@ final class RetryFailedMessagesCommandTest extends TestCase
         self::assertTrue($this->takeTheTurn(static fn (): null => null));
     }
 
+    /** Symfony takes "retry" when nobody can answer. */
+    #[Test]
+    public function withNobodyToAnswerItRepeatsOnlyWithForce(): void
+    {
+        $id = $this->hasFailed(new RecordCommand('x'));
+        $kept = $this->kept();
+        $tester = new CommandTester($this->command());
+        $tester->execute(['id' => [$id]], ['interactive' => false, 'capture_stderr_separately' => true]);
+
+        self::assertSame(3, $tester->getStatusCode());
+        self::assertStringContainsString('--force', $tester->getErrorOutput());
+        self::assertSame(0, ProgrammedHandler::$calls);
+        self::assertSame($kept, $this->kept());
+
+        self::assertSame(0, $this->repeat([$id])->getStatusCode());
+        self::assertSame(1, ProgrammedHandler::$calls);
+    }
+
+    #[Test]
+    public function aPersonAtTheTerminalIsStillAsked(): void
+    {
+        $id = $this->hasFailed(new RecordCommand('x'));
+        $tester = new CommandTester($this->command());
+        $tester->setInputs(['retry']);
+        $tester->execute(['id' => [$id]], ['interactive' => true]);
+
+        self::assertSame(0, $tester->getStatusCode());
+        self::assertSame(1, ProgrammedHandler::$calls);
+    }
+
     /** The two ways that a schedule has: the lock of a process, and the run in a queue. */
     #[Test]
     #[TestWith([false])]
