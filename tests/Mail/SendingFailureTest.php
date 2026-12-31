@@ -253,6 +253,8 @@ final class SendingFailureTest extends TestCase
             chmod($this->program, 0o700);
         }
 
-        return 'sendmail://default?command=' . rawurlencode("{$this->program} {$option}");
+        // PHP starts the command in a shell. Without `exec`, the one of Debian waits beside the
+        // program with its output open, and the end of the output never arrives.
+        return 'sendmail://default?command=' . rawurlencode("exec {$this->program} {$option}");
     }
 }
