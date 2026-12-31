@@ -5,7 +5,6 @@
 
 ### Features
 
-* **database:** an after-commit queue knows an end that nobody saw ([f808a71](https://github.com/middag-io/middag-php-framework/commit/f808a716d57f57d9b6334e3d209eeb90c31c4e61))
 * **database:** an after-commit queue knows an end that nobody saw ([1de2474](https://github.com/middag-io/middag-php-framework/commit/1de2474554af6dd9ba4cd8b3773b3a3ae4795352))
 
 
