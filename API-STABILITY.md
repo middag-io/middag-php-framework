@@ -1115,7 +1115,7 @@ fallback for the old form.
   `Database\AfterCommitQueue` and extends the kit
   `Database\Conformance\TransactionManagerConformanceTestCase`. It tells the queue
   how each boundary ended: `commit()`, `rollback()`, or `endUnknown()` when nobody
-  knows, because the server ended the transaction or the commit failed. Then no work
+  knows, because the server ended the transaction or the commit had no answer. Then no work
   of that boundary runs, the log says so, and the cache is still cleared, also when
   the boundary around is undone. The nesting rule is the same on
   every host: the first failure ends the whole transaction, also when the code

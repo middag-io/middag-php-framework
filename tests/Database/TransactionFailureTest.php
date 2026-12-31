@@ -440,7 +440,8 @@ final class TransactionFailureTest extends TestCase
         $thrown = $this->failureOf($adapter, static function (ConnectionAdapterInterface $c) use ($queue, $dbal, &$steps): void {
             $c->execute('UPDATE t SET v = 1 WHERE id = 1');
             $queue->addFirst(static function () use ($dbal, &$steps): void {
-                $steps[] = ['clearing', $dbal->isTransactionActive()];
+                $pdo = $dbal->getNativeConnection();
+                $steps[] = ['clearing', $dbal->isTransactionActive() || ($pdo instanceof PDO && $pdo->inTransaction())];
             });
             $queue->add(static function () use (&$steps): void {
                 $steps[] = 'job';
@@ -454,29 +455,42 @@ final class TransactionFailureTest extends TestCase
     }
 
     /**
-     * To clear it once more does no harm, and a value of before does.
+     * The value of before is still the right one, and nobody has a doubt: the exception
+     * and the log say the same.
      */
     #[Test]
-    public function aCommitThatTheDatabaseRefusesClearsTheCacheToo(): void
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function aCommitThatWasRefusedClearsNothingAndHasNoDoubt(bool $byDoctrine): void
     {
-        $dbal = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
-        $queue = new AfterCommitQueue(new NullLogger());
-        $adapter = new DbalTransactionConnectionAdapter($dbal, $queue);
+        // Doctrine refuses before the database, whose commit would give no answer.
+        $dbal = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], (new Configuration())->setMiddlewares($byDoctrine ? [new CommitWithNoAnswer()] : []));
+        $log = new ArrayLogger();
+        $queue = new AfterCommitQueue($log);
+        $adapter = new DbalTransactionConnectionAdapter($dbal, $queue, $log);
         $this->fill($adapter);
         $adapter->execute('PRAGMA foreign_keys = ON');
         $adapter->execute('CREATE TABLE child (id INTEGER PRIMARY KEY, t_id INTEGER REFERENCES t (id) DEFERRABLE INITIALLY DEFERRED)');
         $steps = [];
 
-        $this->failureOf($adapter, static function (ConnectionAdapterInterface $c) use ($queue, $dbal, &$steps): void {
-            $c->execute('INSERT INTO child (id, t_id) VALUES (1, 99)');
-            $queue->addFirst(static function () use ($dbal, &$steps): void {
-                $pdo = $dbal->getNativeConnection();
-                // DBAL leaves the transaction when its commit fails, and SQLite does not.
-                $steps[] = $dbal->isTransactionActive() || ($pdo instanceof PDO && $pdo->inTransaction());
-            });
+        $thrown = $this->failureOf($adapter, static function (ConnectionAdapterInterface $c) use ($queue, $dbal, $byDoctrine, &$steps): void {
+            $c->execute('INSERT INTO child (id, t_id) VALUES (1, ?)', [$byDoctrine ? 1 : 99]);
+            $step = static function () use (&$steps): void {
+                $steps[] = 'ran';
+            };
+            $queue->addFirst($step);
+            $queue->add($step);
+
+            if ($byDoctrine) {
+                $dbal->setRollbackOnly();
+            }
         });
 
-        self::assertSame([false], $steps);
+        self::assertSame('SQL commit failed.', $thrown->getMessage());
+        self::assertSame([], $adapter->fetchAll('SELECT * FROM child'));
+        self::assertSame([], $steps);
+        self::assertSame([], $log->records);
+        self::assertFalse($queue->isInside());
     }
 
     #[Test]
@@ -551,7 +565,6 @@ final class TransactionFailureTest extends TestCase
         $cause->errorInfo = $state === null ? null : [$state, 1, 'x'];
 
         self::assertSame($mayBeSaved, str_contains((new TransactionGuard($pdo))->commitFailure($cause), 'may have been saved'));
-        self::assertTrue($mayBeSaved === false || str_contains((new TransactionGuard($pdo))->commitFailure(null), 'may have been saved'));
     }
 
     /**

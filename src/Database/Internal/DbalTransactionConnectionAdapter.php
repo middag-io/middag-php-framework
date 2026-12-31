@@ -258,8 +258,8 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
     /**
      * The transaction itself; its list of work after the commit stays open.
      *
-     * @param bool $unknown whether it failed and may have been saved: its own commit
-     *                      failed, or the database had ended it
+     * @param bool $unknown whether it failed and may have been saved: its commit
+     *                      had no answer, or the database had ended it
      */
     private function outermost(callable $work, bool &$unknown): mixed
     {
@@ -271,8 +271,7 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
             $result = $this->afterCommit->during($work, $this);
             $this->guard->assertCanCommit();
             $this->assertLevel(1);
-            $unknown = true;
-            $this->commit();
+            $this->commit($unknown);
 
             return $result;
         } catch (Throwable $throwable) {
@@ -306,7 +305,10 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
         }
     }
 
-    private function commit(): void
+    /**
+     * @param bool $unknown whether the commit failed and may have been done
+     */
+    private function commit(bool &$unknown): void
     {
         try {
             $this->connection->commit();
@@ -318,6 +320,7 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
             }
 
             $cause = $cause instanceof PDOException ? $cause : null;
+            $unknown = !$this->guard->refusedTheCommit($cause);
 
             throw new MiddagPersistenceException($this->guard->commitFailure($cause) . '.', 0, $cause instanceof PDOException ? DriverFailure::withoutValues($cause) : $dbalException);
         }
