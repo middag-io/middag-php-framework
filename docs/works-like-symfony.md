@@ -53,7 +53,7 @@ Differences:
 Differences, all three deliberate and all stated in [Route attributes](../API-STABILITY.md#route-attributes):
 
 - **A route with a `condition` fails when the routes load** if `symfony/expression-language` is missing, instead of on the first request that reaches the matcher.
-- **Three Symfony route attributes are refused** at load time with a `LogicException`: `#[RateLimit]`, `#[Serialize]` and `#[IsSignatureValid]`. This kernel registers no listener for them, so keeping them would do nothing silently. Write the rule as a route middleware (`#[Middleware]`).
+- **Four Symfony route attributes are refused** at load time with a `LogicException`: `#[RateLimit]`, `#[Serialize]`, `#[IsSignatureValid]` and `#[Lock]`. This kernel registers no listener for them, so keeping them would do nothing silently. Write the rule as a route middleware (`#[Middleware]`).
 - **The loader registers no controller.** A routed controller must already be a service tagged `controller.service_arguments`; a class that is not one is refused with a `LogicException` that names it. Symfony's full-stack framework would register it for you.
 
 ## Controllers and argument resolution
@@ -143,7 +143,7 @@ These are `FrameworkBundle` features that are deliberately absent, not missing w
 | Doctrine ORM | Persistence is the `Model` active record and the query builder (FW-013), over `ConnectionAdapterInterface`. |
 | `symfony/console` as the entry point | The console exists on the standalone composition only; a host runs its own CLI. |
 | The profiler and the web debug toolbar | `ProfileCollectorInterface` is the sink; a host plugs its own. |
-| `#[RateLimit]`, `#[Serialize]`, `#[IsSignatureValid]` | Refused at load time; use `#[Middleware]`. |
+| `#[RateLimit]`, `#[Serialize]`, `#[IsSignatureValid]`, `#[Lock]` | Refused at load time; use `#[Middleware]`. |
 
 ## Where to check a claim
 
