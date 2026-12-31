@@ -628,7 +628,7 @@ Its constructor takes the error-code table
 (`array $codeRefinements = ViolationKeyMap::DEFAULT_CODE_REFINEMENTS`, the
 public constant of the default table); a host binds its own instance under the
 id, or an alias of it, to change the keys.
-`AbstractFormRequest::useValidator()` takes the key map after the validator. The full list of changes is in
+`AbstractFormRequest::useValidator()` takes the key map after the validator. The other changes are in
 [Consumer breaks in `2.0.0`](#consumer-breaks-in-200).
 
 The translation port is Symfony's `Symfony\Contracts\Translation\TranslatorInterface`.
