@@ -11,30 +11,10 @@ that already runs one has to look at.
 
 ### To 2.0.0-rc.49
 
-**An index and a key of a schema descriptor name their columns in `fields`.** `columns` was
-read there too. Now it is refused, with an error that names the table and the index, and
-before any table changes. `columns` is still where a table lists its own columns.
-
-What to do: in each descriptor, change `columns` to `fields` inside `indexes` and `keys`.
-
-**`dropIndex()` tries only the name that the library gives today.** In SQLite and with DBAL
-it is the table name, `_` and the name in the descriptor, or the name that an index with no
-name received. It also tried three names of earlier versions.
-
-What to do: nothing, when the indexes were made from 1.25.1 on. An older one goes on in the
-table, and is dropped by hand. In SQLite, a table made before 1.25.1 with an index name
-longer than 63 bytes may get a second index over the same columns, with the short name.
-
-**`htmlBootstrap` receives three arguments,** the page, its JSON and the request. The JSON
-prepared for an HTML attribute left. A closure that you give straight to
-`InertiaFactory::setHtmlBootstrap()` receives two, the page and the JSON.
-
-What to do: take the third argument out of the closure, and write the page in a
-`<script type="application/json" data-page="app">` element, where the client reads it. The
-JSON is already safe there.
-
-**The adapters go up together.** This version does not run with `middag-io/moodle` before
-2.0.0-rc.39, nor with `middag-io/wordpress` before 2.0.0-rc.27, and Composer refuses them.
+- **`columns` is refused in an index and in a key of a schema descriptor.** Write `fields`. The error names the table, and comes before any table changes.
+- **`dropIndex()` knows only the name that the library gives today,** in SQLite and with DBAL. Drop by hand an index made before 1.25.1.
+- **`htmlBootstrap` receives the page, its JSON and the request.** Take the third argument out, and write the JSON in a `<script type="application/json" data-page="app">`, where it is already safe. A closure given straight to `InertiaFactory::setHtmlBootstrap()` receives the first two.
+- **`middag-io/moodle` 2.0.0-rc.39 and `middag-io/wordpress` 2.0.0-rc.27 are the lowest that run with this version.** Composer refuses an earlier one. Update them together.
 
 ### To 2.0.0-rc.48
 
@@ -2047,21 +2027,6 @@ around it, or close it before.
 `transactionNeverReportsAsSavedWhatAFailedStatementUndid`. After a failed
 statement that the work caught, either the rest is saved, or `transaction()`
 throws and nothing is.
-
-## From 1.x to 2.0.0
-
-What to do before the update, beside the notes above:
-
-- **The queue is empty.** A message that a 1.x kept is not read by the 2.0. Let the worker
-  finish, and see that nothing waits, the failed messages included.
-- **An index with an old name is dropped by hand.** `dropIndex()` knows only the names of
-  today. A descriptor names the columns of an index and of a key in `fields`.
-- **`htmlBootstrap` receives three arguments,** and not four.
-- **In Moodle,** `dropIndex()` asks for the fields of the index,
-  `MessageService::email()` has no `$courseid`, and `asStdClass()` is `toRecord()`. The
-  `UPGRADING.md` of `middag-io/moodle` has the details.
-- **In WordPress,** the first page of Inertia is in a `<script>` element, and not in an
-  attribute of the `<div>`. The `UPGRADING.md` of `middag-io/wordpress` has the details.
 
 ## From 2.0.0
 
