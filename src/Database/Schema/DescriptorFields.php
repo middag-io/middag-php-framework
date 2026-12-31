@@ -72,6 +72,26 @@ final class DescriptorFields
     }
 
     /**
+     * Refuses to say nothing about an index that is there under the very name that was
+     * said, without the name of the table that the library puts before it.
+     *
+     * One of any other name is not told, also over the same columns: a migration that
+     * gives an index another name, and stopped in the middle, runs again.
+     *
+     * @param list<string>      $fields what the caller said
+     * @param list<null|string> $found  what the index of that bare name covers
+     * @param bool              $exact  whether the case of a name counts in this database
+     *
+     * @throws MiddagPersistenceException when it covers the columns that were said
+     */
+    public static function refuseIndexWithoutTheTable(string $table, string $index, string $name, array $fields, array $found, bool $exact = false): void
+    {
+        if (self::areTheSame($fields, $found, $exact)) {
+            throw new MiddagPersistenceException(sprintf('The index of the table "%s" has the name "%s", and not "%s", which this library gives: nothing was dropped. Drop it with SQL.', $table, $index, $name));
+        }
+    }
+
+    /**
      * Refuses to drop the index that was found under a name when it is not over the
      * columns that were said: one of the two is wrong, and nobody knows which.
      *
@@ -86,9 +106,7 @@ final class DescriptorFields
      */
     public static function refuseAnotherIndex(string $table, string $index, array $fields, array $found, bool $exact = false): void
     {
-        $fold = static fn (?string $name): ?string => $exact || $name === null ? $name : strtolower($name);
-
-        if (array_map($fold, $fields) === array_map($fold, $found)) {
+        if (self::areTheSame($fields, $found, $exact)) {
             return;
         }
 
@@ -152,5 +170,16 @@ final class DescriptorFields
                 $table,
             ));
         }
+    }
+
+    /**
+     * @param list<string>      $fields
+     * @param list<null|string> $found
+     */
+    private static function areTheSame(array $fields, array $found, bool $exact): bool
+    {
+        $fold = static fn (?string $name): ?string => $exact || $name === null ? $name : strtolower($name);
+
+        return array_map($fold, $fields) === array_map($fold, $found);
     }
 }

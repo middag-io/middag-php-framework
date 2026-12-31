@@ -68,6 +68,28 @@ abstract class SchemaIndexConformanceTestCase extends TestCase
         });
     }
 
+    /**
+     * The new name is there, the old one left, and the migration that stopped after that
+     * runs again.
+     */
+    #[Test]
+    final public function toGiveAnIndexAnotherNameRunsAgain(): void
+    {
+        if ($this->hostNamesTheIndexes()) {
+            $this->markTestSkipped('The host gives its own names to the indexes.');
+        }
+
+        $this->withATable(function (SchemaBuilderAdapterInterface $adapter, string $table): void {
+            $adapter->addIndex($table, ['name' => 'kit_new_state', 'fields' => ['state']]);
+            $adapter->dropIndex($table, 'kit_state', ['state']);
+            $adapter->dropIndex($table, 'kit_state', ['state']);
+            $this->assertTrue($adapter->indexExistsOnColumns($table, ['state']), 'The index of the new name stays.');
+
+            $adapter->dropIndex($table, 'kit_new_state', ['state']);
+            $this->assertFalse($adapter->indexExistsOnColumns($table, ['state']));
+        });
+    }
+
     /** With the name of one index and the columns of another, one of the two is wrong. */
     #[Test]
     final public function theNameOfOneIndexWithTheColumnsOfAnotherDropsNoneByMistake(): void

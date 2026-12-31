@@ -82,6 +82,38 @@ final class SchemaIndexMatrixTest extends SchemaIndexConformanceTestCase
         }
     }
 
+    /** MySQL has the names of the indexes in each table, so the bare name is the one there. */
+    #[Test]
+    public function anIndexThatHasNotTheNameOfTheTableIsRefusedOrDroppedAndNeverPassedOver(): void
+    {
+        $adapter = $this->createAdapter();
+        $table = 'mfw_kit_' . bin2hex(random_bytes(6));
+        $index = 'by_' . $table;
+        $adapter->createTable(['name' => $table, 'columns' => [['name' => 'id', 'type' => 'int', 'notnull' => true], ['name' => 'a', 'type' => 'int'], ['name' => 'b', 'type' => 'int']], 'keys' => [['type' => 'primary', 'fields' => ['id']]]]);
+        $message = '';
+
+        try {
+            MatrixConnection::pdo()->exec("CREATE INDEX {$index} ON {$table} (a, b)");
+
+            if (MatrixConnection::driver() === 'pgsql') {
+                $adapter->dropIndex($table, 'primary', ['id']);
+                $adapter->dropIndex($table, $index, ['b', 'a']);
+            }
+
+            try {
+                $adapter->dropIndex($table, $index, ['a', 'b']);
+            } catch (MiddagPersistenceException $refusal) {
+                $message = $refusal->getMessage();
+            }
+
+            self::assertSame(MatrixConnection::driver() === 'pgsql', str_contains($message, "has the name \"{$index}\", and not \"{$table}_{$index}\""));
+            self::assertSame($message !== '', $adapter->indexExistsOnColumns($table, ['a', 'b']));
+            self::assertTrue($adapter->indexExistsOnColumns($table, ['id']));
+        } finally {
+            $adapter->dropTable($table);
+        }
+    }
+
     protected function createAdapter(): SchemaBuilderAdapterInterface
     {
         return MatrixConnection::driver() === 'pgsql'

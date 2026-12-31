@@ -175,12 +175,17 @@ final class DbalSchemaBuilderAdapterTest extends TestCase
         self::assertSame($expected, $upgraded);
     }
 
-    public function testDropIndexLeavesAnIndexWithAnotherName(): void
+    public function testDropIndexRefusesAnIndexMadeByHandWithTheBareName(): void
     {
         $this->adapter->createTable($this->descriptor());
         $this->connection->executeStatement('CREATE INDEX idx_by_hand ON middag_widget (active)');
 
-        $this->adapter->dropIndex('middag_widget', 'idx_by_hand', ['active']);
+        try {
+            $this->adapter->dropIndex('middag_widget', 'idx_by_hand', ['active']);
+            self::fail('The index is there, and nothing was said.');
+        } catch (MiddagPersistenceException $refusal) {
+            self::assertStringContainsString('nothing was dropped', $refusal->getMessage());
+        }
 
         self::assertTrue(
             $this->connection->createSchemaManager()->introspectTable('middag_widget')->hasIndex('idx_by_hand'),
