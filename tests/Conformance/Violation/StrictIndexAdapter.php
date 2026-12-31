@@ -16,8 +16,8 @@ use Middag\Framework\Database\Contract\SchemaBuilderAdapterInterface;
 use RuntimeException;
 
 /**
- * An adapter that takes the name of the index for its column when nobody says the
- * columns, and that fails for an index that does not exist.
+ * An adapter that drops by the name alone, whatever the columns that were said, and
+ * that fails for an index that does not exist.
  *
  * @internal
  */
@@ -56,7 +56,8 @@ final readonly class StrictIndexAdapter implements SchemaBuilderAdapterInterface
             throw new RuntimeException('The index does not exist.');
         }
 
-        $this->inner->dropIndex($tableName, $indexName, $fields === [] ? [$indexName] : $fields);
+        $covers = ['kit_state' => ['state'], 'kit_owner_state' => ['owner', 'state']];
+        $this->inner->dropIndex($tableName, $indexName, $covers[$indexName] ?? $fields);
     }
 
     public function tableExists(string $tableName): bool

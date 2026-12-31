@@ -35,7 +35,7 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
     #[Test]
     public function dropIndexEmitsMysqlValidDdlWithoutIfExists(): void
     {
-        $connection = $this->capturingConnection();
+        $connection = $this->capturingConnection(['title']);
         (new MysqlSchemaBuilderAdapter($connection))->dropIndex('demo_tasks', 'idx_title', ['title']);
 
         self::assertSame(['DROP INDEX `idx_title` ON `demo_tasks`'], $connection->queries);
@@ -46,17 +46,39 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
     public function dropIndexRunsNothingForAnIndexThatDoesNotExist(): void
     {
         $connection = $this->createMock(ConnectionInterface::class);
-        $connection->method('fetch')->willReturn(null);
+        $connection->method('fetchAll')->willReturn([]);
         $connection->expects(self::never())->method('execute');
 
         (new MysqlSchemaBuilderAdapter($connection))->dropIndex('demo_tasks', 'idx_title', ['title']);
+    }
+
+    /** MySQL gives the names as they were written, and does not tell their case apart. */
+    #[Test]
+    public function dropIndexComparesTheColumnsInTheirOrderAndNotTheirCase(): void
+    {
+        $rows = [['column_name' => 'Owner'], ['column_name' => 'state']];
+
+        foreach ([[['owner', 'STATE'], 1], [['state', 'owner'], 0], [['owner'], 0]] as [$fields, $drops]) {
+            $connection = $this->createMock(ConnectionInterface::class);
+            $connection->method('fetchAll')->willReturn($rows);
+            $connection->expects(self::exactly($drops))->method('execute');
+            $said = '';
+
+            try {
+                (new MysqlSchemaBuilderAdapter($connection))->dropIndex('jobs', 'idx_owner', $fields);
+            } catch (MiddagPersistenceException $exception) {
+                $said = $exception->getMessage();
+            }
+
+            self::assertSame($drops === 1 ? '' : sprintf('The index "idx_owner" of the table "jobs" covers (Owner, state), and not (%s): nothing was dropped.', implode(', ', $fields)), $said);
+        }
     }
 
     #[Test]
     public function aFailureOfTheDatabaseInDropIndexIsAnError(): void
     {
         $connection = self::createStub(ConnectionInterface::class);
-        $connection->method('fetch')->willReturn(['1' => 1]);
+        $connection->method('fetchAll')->willReturn([['column_name' => 'title']]);
         $connection->method('execute')->willThrowException(new RuntimeException('Lock wait timeout exceeded'));
 
         $this->expectExceptionMessage('Lock wait timeout exceeded');
@@ -283,7 +305,7 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
     #[Test]
     public function everyStatementQuotesTheNamesWithBackticks(): void
     {
-        $connection = $this->capturingConnection();
+        $connection = $this->capturingConnection(['user', 'order']);
         $adapter = new MysqlSchemaBuilderAdapter($connection);
 
         $adapter->createTable([
@@ -355,7 +377,7 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
         self::assertGreaterThan(64, strlen($long));
         self::assertLessThanOrEqual(64, strlen($fitted));
 
-        $connection = $this->capturingConnection();
+        $connection = $this->capturingConnection(['slug']);
         $adapter = new MysqlSchemaBuilderAdapter($connection);
         $adapter->createTable([
             'name' => 'demo',
@@ -634,11 +656,17 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
     /**
      * @return ConnectionInterface&object{queries: string[]}
      */
-    private function capturingConnection(): ConnectionInterface
+    /**
+     * @param list<string> $indexed the columns of the index that a query looks for
+     */
+    private function capturingConnection(array $indexed = []): ConnectionInterface
     {
-        return new class implements ConnectionInterface {
+        return new class($indexed) implements ConnectionInterface {
             /** @var string[] */
             public array $queries = [];
+
+            /** @param list<string> $indexed */
+            public function __construct(private readonly array $indexed) {}
 
             public function execute(string $sql, array $params = []): int
             {
@@ -649,12 +677,12 @@ final class MysqlSchemaBuilderAdapterTest extends TestCase
 
             public function fetch(string $sql, array $params = []): ?array
             {
-                return str_contains($sql, 'information_schema.statistics') ? ['1' => 1] : null;
+                return null;
             }
 
             public function fetchAll(string $sql, array $params = []): array
             {
-                return [];
+                return array_map(static fn (string $column): array => ['column_name' => $column], $this->indexed);
             }
 
             public function transaction(callable $work): mixed
