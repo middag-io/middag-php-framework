@@ -12,8 +12,8 @@ that already runs one has to look at.
 ### To 2.0.0-rc.49
 
 - **`columns` is refused in an index and in a key of a schema descriptor.** Write `fields`. The error names the table, and comes before any table changes.
-- **`dropIndex()` knows only the name that the library gives today,** in SQLite and with DBAL. Drop by hand an index made before 1.25.1.
 - **`htmlBootstrap` receives the page, its JSON and the request.** Take the third argument out, and write the JSON in a `<script type="application/json" data-page="app">`, where it is already safe. A closure given straight to `InertiaFactory::setHtmlBootstrap()` receives the first two.
+- **A message that a version before 2.0.0-rc.41 put in the queue is not read any more.** Run or remove the ones that wait, and the ones in the failures, before the update.
 - **`middag-io/moodle` 2.0.0-rc.39 and `middag-io/wordpress` 2.0.0-rc.27 are the lowest that run with this version.** Composer refuses an earlier one. Update them together.
 
 ### To 2.0.0-rc.48
