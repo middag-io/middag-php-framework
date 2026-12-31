@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Database\Contract;
 
+use Middag\Framework\Exception\MiddagPersistenceException;
+
 /**
  * Contract for platform-specific DDL generators.
  *
@@ -66,17 +68,23 @@ interface SchemaBuilderAdapterInterface
     /**
      * Drop an index from an existing table.
      *
+     * The name and the columns are always needed, and are of the same index:
+     *
+     * - An adapter that finds the index by its name compares the columns, their names
+     *   and their order, and refuses before it drops anything when they are others.
+     * - An adapter of a host that gives its own names, such as Moodle, cannot check the
+     *   name. It finds the index by the columns, and ignores the name.
+     *
+     * An index that does not exist is not an error: a migration that stopped in the
+     * middle runs again. A failure of the database is one.
+     *
      * @param string       $tableName physical table name
-     * @param string       $indexName index name to drop (identifier-based adapters —
-     *                                SQL/dbal — use this directly)
-     * @param list<string> $fields    columns the index covers. Required by adapters
-     *                                that resolve an index by its field-set rather
-     *                                than by name (Moodle xmldb: index names are
-     *                                auto-generated and located via find_index_name);
-     *                                ignored by identifier-based adapters. Empty when
-     *                                the caller only knows the index name.
+     * @param string       $indexName index name to drop, as the descriptor says it
+     * @param list<string> $fields    the columns that the index covers, in their order
+     *
+     * @throws MiddagPersistenceException when $fields is empty, or when the index with that name covers other columns
      */
-    public function dropIndex(string $tableName, string $indexName, array $fields = []): void;
+    public function dropIndex(string $tableName, string $indexName, array $fields): void;
 
     /**
      * Check whether a table exists in the platform's database.

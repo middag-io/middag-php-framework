@@ -101,21 +101,25 @@ final readonly class MysqlSchemaBuilderAdapter implements SchemaBuilderAdapterIn
         $this->connection->execute(sprintf('CREATE %sINDEX %s ON %s (%s)', $unique, $this->quote($name), $this->quote($tableName), $fields));
     }
 
-    public function dropIndex(string $tableName, string $indexName, array $fields = []): void
+    public function dropIndex(string $tableName, string $indexName, array $fields): void
     {
-        // Identifier-based adapter: $fields is only consumed by field-set
-        // adapters (Moodle xmldb); MySQL drops by name.
-        // MySQL/MariaDB reject `IF EXISTS` on DROP INDEX (valid only on
-        // DROP TABLE/DATABASE), so emit the bare statement and swallow the
-        // "index does not exist" error to keep the call idempotent.
+        DescriptorFields::ofIndex(['name' => $indexName, 'fields' => $fields], $tableName);
+
+        // MySQL has no `IF EXISTS` on DROP INDEX, so the index is looked for first:
+        // to ignore the error of the statement would hide a real failure too.
         // The name is fitted to 64 bytes exactly as on create, so a long name
         // resolves to the index createTable()/addIndex() emitted.
         $name = IndexName::fit($indexName, IndexName::MYSQL_MAX_BYTES);
 
-        try {
+        $rows = $this->connection->fetchAll(
+            'SELECT column_name AS column_name FROM information_schema.statistics '
+            . 'WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ? ORDER BY seq_in_index',
+            [$tableName, $name],
+        );
+
+        if ($rows !== []) {
+            DescriptorFields::refuseAnotherIndex($tableName, $indexName, $fields, array_column($rows, 'column_name'));
             $this->connection->execute(sprintf('DROP INDEX %s ON %s', $this->quote($name), $this->quote($tableName)));
-        } catch (Throwable) {
-            // Index already absent — nothing to drop.
         }
     }
 

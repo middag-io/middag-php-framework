@@ -68,7 +68,7 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
         self::assertTrue($adapter->columnExists('group', 'user'));
         self::assertTrue($adapter->indexExistsOnColumns('group', ['user']));
 
-        $adapter->dropIndex('group', 'idx_user');
+        $adapter->dropIndex('group', 'idx_user', ['user']);
         self::assertFalse($adapter->indexExistsOnColumns('group', ['user']));
 
         $adapter->dropColumn('group', 'user');
@@ -199,7 +199,7 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
             'indexes' => [['name' => 'status', 'fields' => ['status']]],
         ]);
 
-        $adapter->dropIndex('orders', 'status');
+        $adapter->dropIndex('orders', 'status', ['status']);
 
         $names = $pdo->query("SELECT name FROM sqlite_master WHERE type = 'index'")->fetchAll(PDO::FETCH_COLUMN);
         self::assertNotContains('orders_status', $names);
@@ -217,7 +217,7 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
         $adapter->createTable($this->longDescriptor($table, [['name' => $index, 'fields' => ['status']]]));
         self::assertSame([$fitted], $this->indexNames($pdo, $table));
 
-        $adapter->dropIndex($table, $index);
+        $adapter->dropIndex($table, $index, ['status']);
         self::assertSame([], $this->indexNames($pdo, $table));
     }
 
@@ -228,7 +228,7 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
         $adapter->createTable($this->longDescriptor('jobs', []));
         $pdo->exec('CREATE INDEX idx_status ON jobs (status)');
 
-        $adapter->dropIndex('jobs', 'idx_status');
+        $adapter->dropIndex('jobs', 'idx_status', ['status']);
 
         self::assertSame(['idx_status'], $this->indexNames($pdo, 'jobs'));
     }
@@ -251,7 +251,7 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
         // An index with the bare name that belongs to another table.
         $pdo->exec('CREATE INDEX status ON invoices (status)');
 
-        $adapter->dropIndex('orders', 'status');
+        $adapter->dropIndex('orders', 'status', ['status']);
 
         $names = $pdo->query("SELECT name FROM sqlite_master WHERE type = 'index'")->fetchAll(PDO::FETCH_COLUMN);
         self::assertContains('status', $names);
@@ -334,7 +334,7 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
     public function testDropIndexIsNoOpWhenTheTableHasNoSuchIndex(): void
     {
         $connection = $this->capturingConnection();
-        (new SqliteSchemaBuilderAdapter($connection))->dropIndex('grows', 'idx_slug');
+        (new SqliteSchemaBuilderAdapter($connection))->dropIndex('grows', 'idx_slug', ['slug']);
 
         // Neither grows_idx_slug nor idx_slug belongs to the table: nothing is dropped.
         self::assertSame([], $connection->queries);

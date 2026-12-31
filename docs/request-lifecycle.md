@@ -49,6 +49,7 @@ A failure at any step before the response is built goes to `kernel.exception`
 | 120 | `FlashShareListener` | main request: shares the flash messages (`FlashBag::all()`, a list per level, read only by the page that shows them) and the flashed validation errors as Inertia props, only when the request carries a previous session, so an anonymous request never starts one |
 | 100 | `LocaleListener::setDefaultLocale` | Symfony's: default locale on the request and the router context |
 | 32 | `RouterListener` | Symfony's: matches the route with `RedirectingUrlMatcher`, sets `_route`, `_controller` and the route values on the request attributes; 404, and 405 with `Allow`. A trailing-slash or scheme redirect is matched as a route whose controller answers the 301 |
+| 24 | `RefusedFormListener` | main request: a form that PHP refused for its size (`post_max_size`) is a 413, before the access gate asks for the token that is lost with it |
 | 16 | `LocaleListener::onKernelRequest` | Symfony's: the route's `_locale` reaches `Request::setLocale()` |
 
 **Routes are collected before any of this.** The table `RouterListener` matches

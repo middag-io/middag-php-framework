@@ -14,6 +14,7 @@ namespace Middag\Framework\Http\Request;
 
 use Symfony\Component\HttpFoundation\Exception\JsonException;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Exception\UnsupportedMediaTypeHttpException;
 
 /**
  * The input of an {@see AbstractFormRequest}: the query string and the body
@@ -45,7 +46,8 @@ use Symfony\Component\HttpFoundation\Request;
  *
  * A body that is not valid JSON, or that decodes to a scalar, is Symfony's
  * {@see JsonException}, a `RequestExceptionInterface` that the kernel answers
- * with a 400. A body that is empty falls back to the query string.
+ * with a 400. When it says that it is neither a form nor JSON, such as XML, it is
+ * a 415. A body that is empty falls back to the query string.
  *
  * The public surface is {@see self::extract()} and {@see self::DEFAULT_TRIM_EXCEPT}:
  * a host adapter's own argument resolver reads the input the same way an
@@ -64,7 +66,8 @@ final class RequestPayload
      *
      * @return array<string, mixed>
      *
-     * @throws JsonException when the body is not a JSON object or array
+     * @throws JsonException                     when the body is not a JSON object or array
+     * @throws UnsupportedMediaTypeHttpException when the body says that it is something else, such as XML
      */
     public static function extract(Request $request, array $trimExcept = self::DEFAULT_TRIM_EXCEPT): array
     {
@@ -79,10 +82,37 @@ final class RequestPayload
      * @return array<string, mixed>
      *
      * @throws JsonException
+     * @throws UnsupportedMediaTypeHttpException
      */
     public static function merged(Request $request): array
     {
-        return $request->getPayload()->all() + $request->query->all();
+        return self::body($request) + $request->query->all();
+    }
+
+    /**
+     * The body alone, as it came. Every way of reading a body here goes through this
+     * one, so they give the same answer to a body that they cannot read.
+     *
+     * @internal
+     *
+     * @return array<string, mixed>
+     *
+     * @throws JsonException                     when a form, a JSON, or a body that does not say what it is cannot be read
+     * @throws UnsupportedMediaTypeHttpException when the body says that it is something else, such as XML
+     */
+    public static function body(Request $request): array
+    {
+        try {
+            return $request->getPayload()->all();
+        } catch (JsonException $jsonException) {
+            $type = (string) $request->headers->get('Content-Type');
+
+            if ($type === '' || stripos($type, 'json') !== false || $request->getContentTypeFormat() === 'form') {
+                throw $jsonException;
+            }
+
+            throw new UnsupportedMediaTypeHttpException('The body is neither a form nor JSON.', $jsonException);
+        }
     }
 
     /**

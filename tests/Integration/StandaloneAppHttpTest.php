@@ -113,6 +113,44 @@ final class StandaloneAppHttpTest extends TestCase
         self::assertGreaterThanOrEqual(1, (int) $this->header($last, 'Retry-After'));
     }
 
+    /** PHP gives no field and no file of it, so the token is not there either. */
+    #[Test]
+    public function aFormLargerThanPhpAcceptsIsA413AndNotATokenThatIsMissing(): void
+    {
+        $json = ['Accept: application/json'];
+        $large = 'a=' . str_repeat('x', 2048);
+
+        self::assertSame(413, $this->request('small-form', 'POST', '/write', $json, $large)['status']);
+        self::assertSame(403, $this->request('small-form', 'POST', '/write', $json, 'a=1')['status']);
+
+        if (self::theServerOfPhpRefusesByItself()) {
+            return;
+        }
+
+        self::assertSame(403, $this->request('small-form', 'POST', '/write', [...$json, 'Content-Type: application/json'], '{"' . $large . '":1}')['status'], 'PHP does not refuse JSON');
+        self::assertSame(404, $this->request('small-form', 'POST', '/nowhere', $json, $large)['status']);
+    }
+
+    /** The fact behind the 413: over `post_max_size` PHP gives no field, and gives JSON whole. */
+    #[Test]
+    public function phpItselfRefusesAFormForItsSizeAndNotJson(): void
+    {
+        $form = 'a=' . str_repeat('x', 2048);
+        $json = json_encode(['a' => str_repeat('x', 2048)], \JSON_THROW_ON_ERROR);
+        $type = ['Content-Type: application/json'];
+        self::assertSame(1, json_decode($this->request('php-alone', 'POST', '/', [], 'a=1')['body'], true, 512, \JSON_THROW_ON_ERROR)['fields']);
+
+        if (self::theServerOfPhpRefusesByItself()) {
+            self::assertSame(413, $this->request('php-alone', 'POST', '/', [], $form)['status']);
+            self::assertSame(413, $this->request('php-alone', 'POST', '/', $type, $json)['status']);
+
+            return;
+        }
+
+        self::assertSame(0, json_decode($this->request('php-alone', 'POST', '/', [], $form)['body'], true, 512, \JSON_THROW_ON_ERROR)['fields']);
+        self::assertSame(\strlen($json), json_decode($this->request('php-alone', 'POST', '/', $type, $json)['body'], true, 512, \JSON_THROW_ON_ERROR)['body']);
+    }
+
     #[Test]
     public function proxy(): void
     {
@@ -192,11 +230,20 @@ final class StandaloneAppHttpTest extends TestCase
     }
 
     /**
+     * From PHP 8.6 the built-in server answers 413 to any body over the limit, before
+     * the script. PHP-FPM and Apache do not: they give what PHP 8.5 gives.
+     */
+    private static function theServerOfPhpRefusesByItself(): bool
+    {
+        return \PHP_VERSION_ID >= 80600;
+    }
+
+    /**
      * @param list<string> $headers
      *
      * @return array{status: int, headers: list<string>, body: string}
      */
-    private function request(string $server, string $method, string $path, array $headers = []): array
+    private function request(string $server, string $method, string $path, array $headers = [], ?string $body = null): array
     {
         $handle = curl_init(sprintf('http://127.0.0.1:%d%s', $this->server($server), $path));
         curl_setopt_array($handle, [
@@ -205,7 +252,7 @@ final class StandaloneAppHttpTest extends TestCase
             \CURLOPT_RETURNTRANSFER => true,
             \CURLOPT_HEADER => true,
             \CURLOPT_TIMEOUT => 10,
-        ]);
+        ] + ($body === null ? [] : [\CURLOPT_POSTFIELDS => $body]));
         $raw = curl_exec($handle);
 
         if (!\is_string($raw)) {
@@ -260,6 +307,8 @@ final class StandaloneAppHttpTest extends TestCase
             'hello' => ['public/index.php', []],
             'secure' => ['public/secure.php', []],
             'trusted' => ['public/secure.php', ['FIXTURE_TRUST_PROXY' => '1']],
+            'small-form' => ['public/secure.php', []],
+            'php-alone' => ['public/post-size.php', []],
             'limited' => ['public/secure.php', ['FIXTURE_RATE_LIMIT' => '3']],
             'strict-cookie' => ['public/secure.php', ['FIXTURE_COOKIE' => 'strict']],
             'samesite-none' => ['public/secure.php', ['FIXTURE_TRUST_PROXY' => '1', 'FIXTURE_COOKIE' => 'none']],
@@ -270,7 +319,7 @@ final class StandaloneAppHttpTest extends TestCase
 
         $port = $this->freePort();
         $process = proc_open(
-            [\PHP_BINARY, '-S', '127.0.0.1:' . $port, $script],
+            [\PHP_BINARY, ...(\in_array($name, ['small-form', 'php-alone'], true) ? ['-d', 'post_max_size=1K', '-d', 'display_errors=0', '-d', 'display_startup_errors=0'] : []), '-S', '127.0.0.1:' . $port, $script],
             [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
             $pipes,
             realpath(self::APP) ?: self::APP,

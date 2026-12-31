@@ -59,7 +59,7 @@ final class UnnamedIndexNameTest extends TestCase
             $adapter->createTable(['name' => 'jobs', 'columns' => self::COLUMNS, 'indexes' => self::INDEXES]);
             self::assertTrue($adapter->indexExistsOnColumns('jobs', ['status']));
 
-            $adapter->dropIndex('jobs', 'IDX_A8936DC57B00651C');
+            $adapter->dropIndex('jobs', 'IDX_A8936DC57B00651C', ['status']);
 
             self::assertFalse($adapter->indexExistsOnColumns('jobs', ['status']));
             self::assertTrue($adapter->indexExistsOnColumns('jobs', ['id', 'status']));

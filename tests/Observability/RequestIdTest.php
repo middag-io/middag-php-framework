@@ -41,8 +41,18 @@ final class RequestIdTest extends TestCase
     #[Test]
     public function eachOneOfOursIsNewAndValid(): void
     {
+        self::assertMatchesRegularExpression('/^(?!0{32})[0-9a-f]{32}$/D', RequestId::generate());
         self::assertTrue(RequestId::isValid(RequestId::generate()));
         self::assertNotSame(RequestId::generate(), RequestId::generate());
+    }
+
+    /** Another system may send one, and a message of the queue may keep one of ours. */
+    #[Test]
+    public function anIdOfAnotherLengthIsStillValid(): void
+    {
+        foreach (['a', '0123456789abcdef', '0f8fad5b-d9cb-469f-a165-70867728950e', str_repeat('a', 64)] as $id) {
+            self::assertTrue(RequestId::isValid($id), $id);
+        }
     }
 
     #[Test]
