@@ -90,7 +90,7 @@ A PATCH carries fixes only. A MINOR carries additive `@api` changes. A MAJOR car
 - **Using never breaks in a MINOR.** Calling, instantiating, type-hinting and catching an `@api` type keep working across MINOR and PATCH releases.
 - **Implementing and extending bind both sides.** For an `@api` interface, or an `@api` class that is not `final`, a new method or a new parameter on an overridable method (even an optional one) is a **MAJOR** change. A new optional parameter is a MINOR change only on a `final` class, its constructor included.
 - **Concrete classes are `final` by default.** The classes open to extension are the named extension points, and they carry the full promise above: the abstract base classes, `Http\DefaultExceptionRenderer`, the `Exception\Middag*Exception` hierarchy, `Database\MysqlSqlDialect` and `Database\Schema\MysqlMigrationRunner`. `Shared\Util\Debug` and `Shared\Util\Environment` are not `final`, but they are not extension points and carry no promise for a subclass: the adapters call them directly.
-- **Adapter wrappers carry the full promise.** In the adapters (`middag-io/moodle`, `middag-io/wordpress`), an `@api` class that wraps a host API is an extension point only where the adapter names it as one, and it carries the full `@api` promise. When the host changes that API, a MINOR adds the new form and marks the old one `@deprecated`, naming the replacement; the old form stays until a MAJOR. Each adapter names its own extension points in its `API-STABILITY.md`.
+- **Adapter wrappers carry the full promise.** In the adapters (`middag-io/moodle`, `middag-io/wordpress`), an `@api` class that wraps a host API is an extension point only where the adapter names it as one, and it carries the full `@api` promise. When the host changes that API, a MINOR adds the new form and marks the old one `@deprecated`, naming the replacement; the old form stays until a MAJOR. The rare exception, for when the host itself breaks, is in [When a host breaks](https://docs.middag.dev/libraries/reference/versioning-and-compatibility#when-a-host-breaks). Each adapter names its own extension points in its `API-STABILITY.md`.
 - **One rare exception.** When the host itself breaks and there is no way to keep the old form, the break may ship outside a MAJOR. It is always announced in the official documentation, with what to change in the code.
 - **Parameter names.** Parameter names of `@api` methods are part of the contract: callers may pass named arguments, so renaming a parameter is a breaking change.
 
@@ -958,7 +958,8 @@ The decisions and their tests are in
 - **Every text and every list has a limit**: 10,000 characters and 1,000 items,
   when the field says no other. The limit of the field wins, also a larger one:
   `max()` and `maxItems()`, or an `Assert\Length` or `Assert\Count` with a `max`.
-  Characters are counted, not bytes. For tags and other lists `max()` is the limit
+  Characters are counted, not bytes, and a line break is one, also when the browser sends
+  it as two: a `textarea` and a rich text arrive in `validated()` with `\n`. For tags and other lists `max()` is the limit
   of each text. A value over the limit is reported alone, and no source of options
   is asked about it. A password keeps the limit of its type, 4096 bytes. The
   default limits are not sent to the client.
@@ -2191,9 +2192,9 @@ route is built as Symfony builds it, with three deliberate exceptions:
 - The kernel's `matchRequest()` keeps the kernel's own request context, so an
   explicit base path the host set is kept; Symfony rebuilds the context from
   the request.
-- Three of Symfony's own route attributes are refused when the routes load,
+- Four of Symfony's own route attributes are refused when the routes load,
   with a `LogicException` that names the route and the action:
-  `#[RateLimit]`, `#[Serialize]` and `#[IsSignatureValid]`
+  `#[RateLimit]`, `#[Serialize]`, `#[IsSignatureValid]` and `#[Lock]`
   (`Symfony\Component\HttpKernel\Attribute\*`). This kernel registers no
   listener for them, so leaving them in place would do nothing silently;
   failing at load time says so. Write the same rule as a route middleware
@@ -2687,9 +2688,11 @@ section of the specification in its docblock:
 `AbstractField::visibleWhen()`, `hiddenWhen()`, `requiredWhen()` and
 `disabledWhen()` take a `ConditionOperator` and a value. Every kind reaches
 the client as a `middag-io/ui` `FormCondition`. The server applies
-`visibleWhen()`, `hiddenWhen()` and `requiredWhen()` again, to the values
-received; `disabledWhen()` is of the client only.
+all of them again, to the values received.
 
+- **A field that `disabledWhen()` turns off is not required,** on the screen and on the
+  server. It is not left out: a value sent for it arrives, and is checked. To leave it
+  out, hide it.
 - **A hidden field is not required, and a value sent for it is left out.** It is
   not validated, and `AbstractForm::validated()` has no key for it, which says
   "leave it as it is". `AbstractForm::state()` keeps what was sent, to show the
@@ -2719,10 +2722,10 @@ The operators have these semantics:
   ASCII-only, `\s` and `.` use the ECMAScript sets, `\uXXXX` is a code point,
   `[]` never matches and `[^]` matches any character. PCRE-only syntax
   (inline flags such as `(?i)`, `(*VERB)`, `\Q...\E`, `\A`, `\z`,
-  `\p{..}`, `\x{..}`, possessive quantifiers, atomic groups) and `\S`
-  inside a class are rejected. A rejected pattern, a pattern the server
-  cannot compile, or a field value that is not a string evaluates to false
-  without a warning; the reason goes to `Debug::trace()`. The server matches
+  `\p{..}`, `\x{..}`, possessive quantifiers, atomic groups) and `\S` beside a
+  `-` inside a class are refused when the field is built, with the reason: the
+  condition would never hold on the server. A field value that is not a string
+  evaluates to false. The server matches
   by code point, so a character outside the Basic Multilingual Plane counts
   as one character, where ECMAScript without the `u` flag sees two.
 - `equals`, `not_equals`, `in` and `not_in` compare as text, as the client

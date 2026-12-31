@@ -80,7 +80,7 @@ final readonly class RouteLoader implements RouteLoaderInterface
      * Some of them do not exist on every supported Symfony line, so they are
      * compared by name and never loaded.
      */
-    private const array UNSUPPORTED_ATTRIBUTES = ['RateLimit', 'Serialize', 'IsSignatureValid'];
+    private const array UNSUPPORTED_ATTRIBUTES = ['RateLimit', 'Serialize', 'IsSignatureValid', 'Lock'];
 
     private const string SYMFONY_ATTRIBUTE_NAMESPACE = 'Symfony\Component\HttpKernel\Attribute\\';
 
@@ -458,9 +458,9 @@ final readonly class RouteLoader implements RouteLoaderInterface
     /**
      * Symfony controller attributes that need a listener this kernel does not
      * register do nothing, silently: a rate limit that never limits, a
-     * signature that is never checked. Refused at load instead. Names are
-     * compared as strings because the classes exist from Symfony 7.4 or 8.1
-     * only, and the attribute is never instantiated.
+     * signature that is never checked, a lock that is never taken. Refused at
+     * load instead. Names are compared as strings because the classes exist
+     * from Symfony 7.4, 8.1 or 8.2 only, and the attribute is never instantiated.
      *
      * @param class-string $class
      *

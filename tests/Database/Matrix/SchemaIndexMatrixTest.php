@@ -17,6 +17,7 @@ use Middag\Framework\Database\Contract\SchemaBuilderAdapterInterface;
 use Middag\Framework\Database\PdoConnectionAdapter;
 use Middag\Framework\Database\Schema\DbalSchemaBuilderAdapter;
 use Middag\Framework\Database\Schema\MysqlSchemaBuilderAdapter;
+use Middag\Framework\Exception\MiddagPersistenceException;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
@@ -44,6 +45,38 @@ final class SchemaIndexMatrixTest extends SchemaIndexConformanceTestCase
             self::assertTrue($adapter->indexExistsOnColumns($table, ['Title']));
             $adapter->dropIndex($table, 'part', ['title']);
             self::assertFalse($adapter->indexExistsOnColumns($table, ['Title']));
+        } finally {
+            $adapter->dropTable($table);
+        }
+    }
+
+    /** DBAL says that the first one is over `b`, and does not see the second one. */
+    #[Test]
+    public function anIndexWithAnExpressionIsNotTakenForOneOverTheOtherColumns(): void
+    {
+        if (MatrixConnection::driver() !== 'pgsql') {
+            self::markTestSkipped('The other databases say that the index has an expression.');
+        }
+
+        $adapter = $this->createAdapter();
+        $table = 'mfw_kit_' . bin2hex(random_bytes(6));
+        $adapter->createTable(['name' => $table, 'columns' => [['name' => 'a', 'type' => 'varchar', 'length' => 100], ['name' => 'b', 'type' => 'int']]]);
+        $pdo = MatrixConnection::pdo();
+
+        try {
+            foreach (['mixed' => ['lower(a), b', 'b', 'an expression, b'], 'alone' => ['lower(a)', 'a', 'an expression']] as $index => [$over, $said, $covers]) {
+                $pdo->exec("CREATE INDEX {$table}_{$index} ON {$table} ({$over})");
+                $message = '';
+
+                try {
+                    $adapter->dropIndex($table, $index, [$said]);
+                } catch (MiddagPersistenceException $refusal) {
+                    $message = $refusal->getMessage();
+                }
+
+                self::assertStringContainsString("covers ({$covers}), and not ({$said}): nothing was dropped", $message);
+                self::assertSame(1, (int) $pdo->query("SELECT count(*) FROM pg_indexes WHERE indexname = '{$table}_{$index}'")->fetchColumn());
+            }
         } finally {
             $adapter->dropTable($table);
         }

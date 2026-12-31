@@ -72,7 +72,6 @@ interface SchemaBuilderAdapterInterface
      *
      * - An adapter that finds the index by its name compares the columns, their names
      *   and their order, and refuses before it drops anything when they are others.
-     *   In PostgreSQL an index with an expression is not checked.
      * - An adapter of a host that gives its own names, such as Moodle, cannot check the
      *   name. It finds the index by the columns, and ignores the name.
      *

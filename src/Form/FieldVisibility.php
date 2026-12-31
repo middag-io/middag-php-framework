@@ -106,7 +106,7 @@ final readonly class FieldVisibility
         foreach (SchemaFields::flatten($schema) as $field) {
             $def = $field->toDefinition();
             $value = $values[$def->name] ?? null;
-            $typed = $received[$def->name] ?? null;
+            $typed = InputNormalizer::lineBreaks($def->type, $received[$def->name] ?? null);
 
             if (self::isFixed($def)) {
                 $value = $def->default;

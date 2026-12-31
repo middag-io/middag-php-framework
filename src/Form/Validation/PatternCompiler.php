@@ -43,13 +43,33 @@ final class PatternCompiler
      */
     public static function compile(string $pattern): string
     {
-        $translated = EcmaScriptPattern::toPcre($pattern, true);
+        return self::build('Field pattern', $pattern, true, '/(*UTF)^(?:', ')$/D');
+    }
 
-        if ($translated === null) {
-            throw new InvalidArgumentException(sprintf('Field pattern "%s" is refused: %s.', $pattern, EcmaScriptPattern::refusal($pattern, true) ?? 'it is not a valid ECMAScript regular expression the server supports'));
+    /**
+     * The PCRE pattern of a `matches` condition, which looks for it anywhere in the
+     * value, as `new RegExp(pattern)` does.
+     *
+     * @throws InvalidArgumentException when the server cannot read the pattern as the screen does
+     */
+    public static function compileCondition(mixed $pattern): string
+    {
+        if (!is_string($pattern)) {
+            throw new InvalidArgumentException(sprintf('The value of a "matches" condition is a pattern, and %s was given.', get_debug_type($pattern)));
         }
 
-        $compiled = '/(*UTF)^(?:' . $translated . ')$/D';
+        return self::build('Condition pattern', $pattern, false, '/(*UTF)', '/D');
+    }
+
+    private static function build(string $what, string $pattern, bool $unicode, string $before, string $after): string
+    {
+        $translated = EcmaScriptPattern::toPcre($pattern, $unicode);
+
+        if ($translated === null) {
+            throw new InvalidArgumentException(sprintf('%s "%s" is refused: %s.', $what, $pattern, EcmaScriptPattern::refusal($pattern, $unicode) ?? 'it is not a valid ECMAScript regular expression the server supports'));
+        }
+
+        $compiled = $before . $translated . $after;
 
         $reason = null;
         set_error_handler(static function (int $level, string $message) use (&$reason): bool {
@@ -65,7 +85,7 @@ final class PatternCompiler
         }
 
         if (!$valid) {
-            throw new InvalidArgumentException(sprintf('Field pattern "%s" is not a valid regular expression%s.', $pattern, $reason === null ? '' : ': ' . $reason));
+            throw new InvalidArgumentException(sprintf('%s "%s" is not a valid regular expression%s.', $what, $pattern, $reason === null ? '' : ': ' . $reason));
         }
 
         return $compiled;

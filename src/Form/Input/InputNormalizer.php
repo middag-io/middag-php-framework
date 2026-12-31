@@ -28,6 +28,8 @@ use Middag\Ui\Shared\Enum\FieldType;
  * - a string is trimmed (whitespace and invisible characters, as Laravel's
  *   `Str::trim()`), except a password, which is never trimmed; an empty string
  *   becomes `null`; both steps run inside arrays;
+ * - a line break of a text of many lines is one character (`\n`), as the person sees
+ *   it. A browser sends it as two (`\r\n`) in a form, and as one in JSON;
  * - the value takes the field's type: an integer string becomes an `int` for
  *   an INT or DURATION field, a numeric string a `float` for a FLOAT or SLIDER
  *   field; a checkbox or switch is a `bool` and an absent one is `false`; a
@@ -76,7 +78,7 @@ final class InputNormalizer
                 continue;
             }
 
-            $value = $this->clean($input[$name], $definition->type !== FieldType::Password);
+            $value = $this->clean(self::lineBreaks($definition->type, $input[$name]), $definition->type !== FieldType::Password);
 
             if (is_array($value) && in_array($definition->type, [FieldType::Multiselect, FieldType::Tags], true)) {
                 $value = array_values(array_filter($value, static fn (mixed $entry): bool => $entry !== null));
@@ -86,6 +88,16 @@ final class InputNormalizer
         }
 
         return $output;
+    }
+
+    /**
+     * The value with each line break as one character, where a person can type one.
+     */
+    public static function lineBreaks(FieldType $type, mixed $value): mixed
+    {
+        return is_string($value) && ($type === FieldType::Textarea || $type === FieldType::Richtext)
+            ? str_replace(["\r\n", "\r"], "\n", $value)
+            : $value;
     }
 
     /**

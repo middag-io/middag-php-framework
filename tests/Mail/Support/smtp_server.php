@@ -14,10 +14,9 @@ declare(strict_types=1);
 // asks to try later for "later-", leaves after a second "leave-", says that it
 // takes addresses that are not ASCII, and writes in the log each command and the subject of each message it takes.
 //
-// With "no-login" it refuses every user, and with "leaves" it leaves when the
-// message begins, with no answer.
+// With "no-login" it refuses every user.
 //
-// Usage: smtp_server.php <port> <log> [no-login|leaves]
+// Usage: smtp_server.php <port> <log> [no-login]
 [, $port, $log] = $argv;
 $mode = $argv[3] ?? '';
 
@@ -48,10 +47,6 @@ while (false !== ($client = @stream_socket_accept($server, 60))) {
             fwrite($client, "250 taken\r\n");
 
             continue;
-        }
-
-        if ('leaves' === $mode && str_starts_with($line, 'MAIL FROM')) {
-            break;
         }
 
         if (str_starts_with($line, 'RCPT TO:<leave-') && 2 === ++$leaves) {

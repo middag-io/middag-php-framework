@@ -15,6 +15,8 @@ namespace Middag\Framework\Tests\Http;
 use LogicException;
 use Middag\Framework\Http\Routing\RouteLoader;
 use Middag\Framework\Tests\Http\Fixture\UnsupportedAttributeIsSignatureValidController;
+use Middag\Framework\Tests\Http\Fixture\UnsupportedAttributeLockController;
+use Middag\Framework\Tests\Http\Fixture\UnsupportedAttributeLockOnTheClassController;
 use Middag\Framework\Tests\Http\Fixture\UnsupportedAttributeRateLimitController;
 use Middag\Framework\Tests\Http\Fixture\UnsupportedAttributeSerializeController;
 use Middag\Framework\Tests\Http\Routing\Support\ControllerServices;
@@ -23,6 +25,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpKernel\Attribute\IsSignatureValid;
+use Symfony\Component\HttpKernel\Attribute\Lock;
 use Symfony\Component\HttpKernel\Attribute\RateLimit;
 use Symfony\Component\HttpKernel\Attribute\Serialize;
 use Symfony\Component\Routing\RouteCollection;
@@ -66,5 +69,9 @@ final class UnsupportedControllerAttributeTest extends TestCase
         yield 'Serialize' => [UnsupportedAttributeSerializeController::class, Serialize::class];
 
         yield 'IsSignatureValid' => [UnsupportedAttributeIsSignatureValidController::class, IsSignatureValid::class];
+
+        yield 'Lock' => [UnsupportedAttributeLockController::class, Lock::class];
+
+        yield 'Lock on the class' => [UnsupportedAttributeLockOnTheClassController::class, Lock::class];
     }
 }

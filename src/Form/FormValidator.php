@@ -68,7 +68,8 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * An optional field with an empty value is skipped entirely, mirroring Symfony's
  * own treatment of null/empty for length and regex constraints and keeping
  * comparison constraints from firing on an empty string. A read-only field is
- * not validated: its posted value is discarded. Neither is a field that its
+ * not validated: its posted value is discarded. A field that `disabledWhen()` turns
+ * off is not required. Neither is a field validated that its
  * conditions hide ({@see FieldVisibility}): it is not required, and a condition
  * of another field reads it as not sent.
  *
@@ -125,10 +126,12 @@ final readonly class FormValidator implements FormValidatorInterface
             }
 
             $value = $values[$def->name] ?? null;
-            $isRequired = $this->isFieldRequired($def, $onTheScreen);
+            // Nobody can fill a field that is turned off, so it is not asked for.
+            $isOff = $this->holds($def, Condition::KIND_DISABLED_WHEN, $onTheScreen);
+            $isRequired = !$isOff && $this->isFieldRequired($def, $onTheScreen);
 
             // Optional + empty: nothing to validate.
-            if (!$isRequired && in_array($value, [null, '', []], true)) {
+            if (!$isRequired && (in_array($value, [null, '', []], true) || ($isOff && $value === false))) {
                 continue;
             }
 
@@ -327,10 +330,20 @@ final readonly class FormValidator implements FormValidatorInterface
             return true;
         }
 
+        return $this->holds($def, Condition::KIND_REQUIRED_WHEN, $values);
+    }
+
+    /**
+     * Whether the last condition of a kind holds: the screen receives one of each.
+     *
+     * @param array<string, mixed> $values
+     */
+    private function holds(FieldDefinition $def, string $kind, array $values): bool
+    {
         $last = null;
 
         foreach ($def->conditions as $cond) {
-            if ($cond->kind === Condition::KIND_REQUIRED_WHEN) {
+            if ($cond->kind === $kind) {
                 $last = $cond;
             }
         }
