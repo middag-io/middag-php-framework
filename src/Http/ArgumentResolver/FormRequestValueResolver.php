@@ -33,7 +33,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * sees a request that passed. A failure is the `MiddagValidationException`
  * that `validate()` throws.
  *
- * @api
+ * @internal
  */
 final readonly class FormRequestValueResolver implements ValueResolverInterface
 {

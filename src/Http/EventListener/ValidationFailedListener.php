@@ -51,7 +51,7 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * snake_case); when the value is not an object (the serializer failed before
  * it built one) the violation path is kept as it is.
  *
- * @api
+ * @internal
  */
 final readonly class ValidationFailedListener implements EventSubscriberInterface
 {

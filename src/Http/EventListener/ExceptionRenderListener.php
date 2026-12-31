@@ -71,7 +71,7 @@ use Throwable;
  * thrown on purpose (no previous): any other message may echo client input or a
  * driver error. A renderer that throws is answered with a bare 500.
  *
- * @api
+ * @internal
  */
 final readonly class ExceptionRenderListener
 {

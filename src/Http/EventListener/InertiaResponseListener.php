@@ -80,6 +80,9 @@ final class InertiaResponseListener
     /** @var WeakMap<Request, ?string> where the answers that say {@see self::ACCEPTED} by this listener go */
     private WeakMap $accepted;
 
+    /**
+     * @internal only the kernel builds it
+     */
     public function __construct(private readonly string $errorsKey = FlashedErrors::DEFAULT_KEY)
     {
         $this->actions = new WeakMap();

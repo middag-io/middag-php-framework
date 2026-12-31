@@ -36,6 +36,9 @@ final readonly class FormValueResolver implements ValueResolverInterface
     /** The tag that marks a form service. */
     public const string TAG = 'middag.form';
 
+    /**
+     * @internal only the kernel builds it
+     */
     public function __construct(
         private ContainerInterface $locator,
     ) {}

@@ -59,6 +59,8 @@ final readonly class CorsListener
     private const string ANSWERED = '_middag_cors_preflight';
 
     /**
+     * @internal only the kernel builds it
+     *
      * @param null|ContainerInterface $controllers       where the actual response finds a `_controller` that is a service id and not a class, when the class map does not name it
      * @param array<string, string>   $controllerClasses controller service id => class, so a preflight reads `#[Cors]` from the class and never builds the controller
      * @param null|Cors               $global            the global policy: response headers for a route without `#[Cors]`, never a preflight answer

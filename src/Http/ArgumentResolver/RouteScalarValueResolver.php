@@ -36,7 +36,7 @@ use TypeError;
  *   argument, so `06` becomes `6`. Unlike Symfony, a fraction for an `int`
  *   (`1.9`) is a 404, and never cut to `1`.
  *
- * @api
+ * @internal
  */
 final class RouteScalarValueResolver implements ValueResolverInterface
 {

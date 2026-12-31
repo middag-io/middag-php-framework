@@ -22,7 +22,7 @@ use Symfony\Contracts\Service\ResetInterface;
  * reset of a plugin that did not serve the request never clears the shared
  * props of the one that did.
  *
- * @api
+ * @internal
  */
 final readonly class InertiaSharedPropsResetter implements ResetInterface
 {

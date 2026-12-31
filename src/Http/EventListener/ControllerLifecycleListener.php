@@ -40,6 +40,9 @@ final class ControllerLifecycleListener
     /** @var WeakMap<Request, array{RequestHandlingInterface, Request}> per request: the controller it reached and the request that controller held before */
     private WeakMap $previous;
 
+    /**
+     * @internal only the kernel builds it
+     */
     public function __construct()
     {
         $this->current = new WeakMap();

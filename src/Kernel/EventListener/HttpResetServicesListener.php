@@ -23,7 +23,7 @@ use Symfony\Contracts\Service\ResetInterface;
  * terminate listener, and calls `services_resetter->reset()`. A worker never
  * registers it: the worker resets between messages through Messenger.
  *
- * @api
+ * @internal
  */
 final readonly class HttpResetServicesListener
 {

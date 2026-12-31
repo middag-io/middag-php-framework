@@ -31,7 +31,7 @@ use Throwable;
  * tie) and makes it the event's throwable. A handler that throws a
  * `MiddagNotFoundException` then gets the same 404 a controller would.
  *
- * @api
+ * @internal
  */
 #[AsEventListener(event: KernelEvents::EXCEPTION, priority: 64)]
 final class WrappedExceptionUnwrapListener

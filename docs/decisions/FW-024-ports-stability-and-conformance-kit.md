@@ -2,7 +2,7 @@
 title: 'Ports, stability levels and the conformance kit'
 status: accepted
 date: 2026-12-04
-last-updated: 2026-12-29
+last-updated: 2026-12-31
 lang: en
 domains: [framework, adapters, portability, stability]
 deciders: [leadership]
@@ -211,6 +211,13 @@ Every cited line was opened in both trees. Symfony's own history of marking a co
 - **Kit classes carry no `@experimental` mark.** A clause set that can change in a MINOR would defeat its purpose. The kit is `@api`, with the clause rule above. Since the amendment of 2026-12-06 no type carries the mark.
 - **`FacadeLoaderInterface` was `@experimental` although a plugin package depended on it (until the amendment of 2026-12-06).** Up to 2.0.0-rc.13 only the Moodle adapter implemented it, and `KernelPasses::register()` takes an `iterable` of facade classes, so one end gave no second user to fix the shape. The WordPress adapter's `WpFacadeLoader` is that second implementation, and the amendment moved the interface to `@api`.
 - **`ModuleLoaderInterface` and `ServiceLoaderInterface` were `@experimental` although they existed (until the amendment of 2026-12-06).** `ModuleLoaderInterface` has one OSS implementation, `ModuleLoader` (closed list, FW-025), and the host loaders shape their module rows differently. The amendment settled the row shape as five required keys and an open remainder. `ServiceLoaderInterface` (`Middag\Framework\Kernel\Contract`, extends `LoaderInterface`) is the contract of a host's discovery loader: no production implementation ships, because a host's layout decides what a service is, and since MFM-127 the contract has a conformance kit of its own, run against an open-source reference loader over `Kernel\ServiceDiscovery` (middag-io/middag-php-framework#271). Both are `@api` in class E.
+
+## Amendment of 2026-12-31: what is public, and the result is part of the promise
+
+- **What is public.** A type is `@api` when the code of a plugin or of an application calls it, extends it or receives it. A type that only the library connects is `@internal`. In doubt, it is `@api`. By this rule 13 types became `@internal` before `2.0.0`; `API-STABILITY.md` lists them.
+- **A class that only the kernel builds.** A listener or a value resolver stays `@api` when an application uses its name, its constants, its event or its priority, and its constructor is `@internal`. A new dependency of the framework then does not wait for a MAJOR.
+- **The result is part of the promise.** An improvement that changes it arrives turned off, in a MINOR, and becomes the default only in a MAJOR. The correction of a defect or of a security failure holds at once.
+- **Enforcement.** `ApiStabilityListTest`, `KernelBuiltConstructorsTest` and `EnumEvolutionListTest`, under `tests/Tooling`.
 
 ## Amendment of 2026-12-28: the transaction manager is a class A port
 

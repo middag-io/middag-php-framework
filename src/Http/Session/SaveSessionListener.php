@@ -30,6 +30,9 @@ use Symfony\Component\HttpKernel\KernelEvents;
  */
 final readonly class SaveSessionListener
 {
+    /**
+     * @internal only the kernel builds it
+     */
     public function __construct(
         private SessionInterface $session,
     ) {}

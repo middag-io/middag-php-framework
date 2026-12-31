@@ -72,6 +72,8 @@ final class InertiaRequestListener
     private ?Request $recorded = null;
 
     /**
+     * @internal only the kernel builds it
+     *
      * @param iterable<mixed>       $sharedProps the providers of this container, keyed by service id
      *                                           (the kernel passes the tagged iterator of
      *                                           {@see SharedPropsProviderInterface::TAG})

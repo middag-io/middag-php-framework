@@ -41,6 +41,20 @@ The `Conformance` namespaces (`src/<Concern>/Conformance/`) are test kits for ho
   validators belong to the proprietary layer. Faker helpers and generic
   validator packages are not framework API.
 
+**What is public.** A type is public when the code of a plugin or of an
+application calls it, extends it or receives it. A type that only the library
+connects is `@internal`. In doubt, it is public.
+
+**A class that only the kernel builds.** A listener or a value resolver of the
+framework may be public because an application uses its name, its constants, its
+event or its priority. Its constructor is `@internal`: get the object from the
+container, never with `new`.
+
+**The result is part of the promise,** as the name and the shape are: what a
+public piece answers, the value when nobody gives one, what it saves, and what it
+accepts and refuses. The speed, the words of a message that a person reads and a
+new field are not.
+
 If you need behaviour exposed only by an `@internal` symbol, open an issue to
 have it promoted rather than reaching in. Promoting a symbol to `@api` is an
 additive change that ships in a MINOR.
@@ -67,7 +81,7 @@ From `2.0.0`, the open-source `middag-php-*` libraries (`ui`, `framework`, `mood
 |---|---|
 | PATCH | Fixes only, per library. Never a change to the `@api` surface. |
 | MINOR | Additive `@api` changes (new contracts, promoted symbols, a new optional parameter on a `final` class). Never a break for a caller; see [Extending](#extending) for implementers and subclasses. |
-| MAJOR | Breaking `@api` changes, following [Deprecation](#deprecation). |
+| MAJOR | Breaking `@api` changes, following [Deprecation](#deprecation), and a new result for everybody. |
 
 A PATCH carries fixes only. A MINOR carries additive `@api` changes. A MAJOR carries breaking `@api` changes, following [Deprecation](#deprecation).
 
@@ -80,6 +94,13 @@ A PATCH carries fixes only. A MINOR carries additive `@api` changes. A MAJOR car
 - **One rare exception.** When the host itself breaks and there is no way to keep the old form, the break may ship outside a MAJOR. It is always announced in the official documentation, with what to change in the code.
 - **Parameter names.** Parameter names of `@api` methods are part of the contract: callers may pass named arguments, so renaming a parameter is a breaking change.
 
+### A change of the result
+
+- **An improvement that changes the result arrives turned off,** in a MINOR. The changelog says what changes and how to turn it on. It becomes the default only in a MAJOR.
+- **A correction does not wait.** The correction of a defect or of a security failure holds for everybody at once, and the changelog says it. It is a defect when the documentation or a test says that the result should be another.
+- **A limit that is written in the documentation is the result of today.** To take it away is an improvement, and it arrives turned off. A security failure holds at once, always.
+- **What only adds needs no option.**
+
 ### The family rule
 
 Only the MAJOR is shared across the libraries. A platform floor (the lowest PHP version or the lowest Symfony line) rises only in a MAJOR. Support for a new PHP version or a new Symfony LTS line is added in a MINOR.
@@ -91,8 +112,8 @@ The next MAJOR (`3.0`) raises the Symfony floor to the next Symfony LTS line onc
 Not every `@api` enum can grow in a MINOR. It depends on what code does with a value it does not know. This mirrors the policy of
 [`middag-io/ui`](https://github.com/middag-io/middag-php-ui/blob/main/API-STABILITY.md).
 
-- **Control enums** drive behavior or are matched exhaustively, and the framework rejects an unknown value instead of guessing. Adding a value to one is a **MAJOR** change. The framework's control enums are `Logging\Enum\LogLevel` (the PSR-3 level set), `Security\Enum\SignatureEncoding`, `Shared\Enum\DebugMode` and `Shared\Enum\Operator` (compiled to SQL; an unknown operator is refused).
-- **Open enums** reach a consumer that falls back to a safe default for a value it does not know. Adding a value to one is a **MINOR** change. The framework's open enum is `Database\Enum\Capability`: every implementer of `ConnectionAdapterInterface` answers `false` for a case it does not know. A new open enum must say so in its docblock.
+- **Control enums** drive behavior or are matched exhaustively, and the framework rejects an unknown value instead of guessing. Adding a value to one is a **MAJOR** change. The framework's control enums are `Bus\Enum\OnLost`, `Bus\Schedule\RecurrenceKind`, `Http\Security\AccessDefault`, `Http\Security\AccessOutcome`, `Http\Security\AccessSource`, `Http\Session\SessionTarget`, `Kernel\Enum\ConfigSource`, `Logging\Enum\LogLevel` (the PSR-3 level set), `Privacy\StoredMessageState`, `Runtime\NoAuthenticator`, `Security\Enum\SignatureEncoding`, `Shared\Enum\DebugMode` and `Shared\Enum\Operator` (compiled to SQL; an unknown operator is refused).
+- **Open enums** reach a consumer that falls back to a safe default for a value it does not know. Adding a value to one is a **MINOR** change. The framework's open enums are `Database\Enum\Capability`, where every implementer of `ConnectionAdapterInterface` answers `false` for a case it does not know, and `Privacy\StoredMessageKept`, where who writes the export keeps an answer for a reason it does not know. A new open enum must say so in its docblock.
 - **Removing or renaming a value** of any enum is always a **MAJOR** change.
 
 ## Deprecation
@@ -146,7 +167,6 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Bus\DeliveryPolicy`
 - `Middag\Framework\Bus\Enum\OnLost`
 - `Middag\Framework\Bus\DependencyInjection\DurableFailureTransports`
-- `Middag\Framework\Bus\DependencyInjection\MessageRoutingPass`
 - `Middag\Framework\Bus\DependencyInjection\MessengerAutoconfiguration`
 - `Middag\Framework\Bus\Console\ConsumeMessagesCommand`
 - `Middag\Framework\Bus\Console\RunRecurringCommand`
@@ -154,7 +174,6 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Bus\DependencyInjection\MessengerConsoleCommands`
 - `Middag\Framework\Bus\DependencyInjection\MessengerDefinitions`
 - `Middag\Framework\Bus\DependencyInjection\MessengerOptions`
-- `Middag\Framework\Bus\DependencyInjection\MessengerServices`
 - `Middag\Framework\Bus\DependencyInjection\MessengerTopology`
 - `Middag\Framework\Bus\DependencyInjection\RecurringCommandPass`
 - `Middag\Framework\Bus\DependencyInjection\TransportDeclaration`
@@ -267,11 +286,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 
 ### Http
 
-- `Middag\Framework\Http\ArgumentResolver\FormRequestValueResolver`
 - `Middag\Framework\Http\ArgumentResolver\FormValueResolver`
-- `Middag\Framework\Http\ArgumentResolver\InertiaValueResolver`
-- `Middag\Framework\Http\ArgumentResolver\RouteScalarValueResolver`
-- `Middag\Framework\Http\ArgumentResolver\UnresolvableClosureArgumentValueResolver`
 - `Middag\Framework\Http\Attribute\Auth`
 - `Middag\Framework\Http\Attribute\Cors`
 - `Middag\Framework\Http\Attribute\Csrf`
@@ -315,15 +330,10 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\EventListener\ControllerLifecycleListener`
 - `Middag\Framework\Http\EventListener\ControllerResultListener`
 - `Middag\Framework\Http\EventListener\CorsListener`
-- `Middag\Framework\Http\EventListener\DebugMarkListener`
-- `Middag\Framework\Http\EventListener\ExceptionRenderListener`
 - `Middag\Framework\Http\EventListener\InertiaResponseListener`
 - `Middag\Framework\Http\EventListener\RefuseController`
-- `Middag\Framework\Http\EventListener\RequestIdListener`
 - `Middag\Framework\Http\EventListener\RouteAccessListener`
 - `Middag\Framework\Http\EventListener\RouteMiddlewareListener`
-- `Middag\Framework\Http\EventListener\ValidationFailedListener`
-- `Middag\Framework\Http\EventListener\WrappedExceptionUnwrapListener`
 - `Middag\Framework\Http\FatalErrorHandler`
 - `Middag\Framework\Http\HttpClientFactory`
 - `Middag\Framework\Http\HttpKernelFactory`
@@ -334,7 +344,6 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Http\Inertia\InertiaManager`
 - `Middag\Framework\Http\Inertia\InertiaRequestListener`
 - `Middag\Framework\Http\Inertia\InertiaResponse`
-- `Middag\Framework\Http\Inertia\InertiaSharedPropsResetter`
 - `Middag\Framework\Http\Inertia\InertiaVersionManager`
 - `Middag\Framework\Http\Inertia\MergeProp`
 - `Middag\Framework\Http\Inertia\OptionalProp`
@@ -433,7 +442,6 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Kernel\Contract\ModuleInterface`
 - `Middag\Framework\Kernel\Contract\ModuleLoaderInterface`
 - `Middag\Framework\Kernel\Contract\ServiceLoaderInterface`
-- `Middag\Framework\Kernel\EventListener\HttpResetServicesListener`
 - `Middag\Framework\Kernel\Facade\AbstractFacade`
 - `Middag\Framework\Kernel\Facade\FacadeSwapPass`
 - `Middag\Framework\Kernel\Facade\HookFacade`
@@ -620,9 +628,7 @@ Its constructor takes the error-code table
 (`array $codeRefinements = ViolationKeyMap::DEFAULT_CODE_REFINEMENTS`, the
 public constant of the default table); a host binds its own instance under the
 id, or an alias of it, to change the keys.
-`FormRequestValueResolver::__construct()` takes the key map as its second
-argument, and `AbstractFormRequest::useValidator()` takes it after the
-validator. The full list of changes is in
+`AbstractFormRequest::useValidator()` takes the key map after the validator. The full list of changes is in
 [Consumer breaks in `2.0.0`](#consumer-breaks-in-200).
 
 The translation port is Symfony's `Symfony\Contracts\Translation\TranslatorInterface`.
@@ -1263,11 +1269,11 @@ lists the events in order and where each piece of the framework runs.
   the standalone composition exists.
 - **Own listeners.** Plain classes under `Http\EventListener`, each declared
   with `#[AsEventListener]`, which is the single source of the event, the method
-  and the priority (the Event map of the kernel record lists them):
-  `CorsListener`, `RouteAccessListener`, `RouteMiddlewareListener`,
-  `ControllerLifecycleListener`, `ControllerResultListener`,
-  `InertiaResponseListener`, `WrappedExceptionUnwrapListener`,
-  `ValidationFailedListener`, `ExceptionRenderListener` and `DebugMarkListener`.
+  and the priority (the Event map of the kernel record lists them). The public
+  ones are `CorsListener`, `RouteAccessListener`, `RouteMiddlewareListener`,
+  `ControllerLifecycleListener`, `ControllerResultListener` and
+  `InertiaResponseListener`. The ones that give the request its id, mark the
+  debug flag and turn an exception into an answer are `@internal`.
   The session, flash, CSRF and cache-control listeners are in
   [Session](#session) and [CSRF](#csrf).
   `RefuseController` is how a `kernel.controller` listener refuses a request.
@@ -1279,11 +1285,10 @@ lists the events in order and where each piece of the framework runs.
   middleware, and an adapter's platform check runs below it, after the gate has
   accepted. The adapter does not reimplement the order of the gate.
 - **Value resolvers.** The `argument_resolver` is Symfony's `ArgumentResolver`.
-  The framework adds `FormValueResolver`, `FormRequestValueResolver`,
-  `InertiaValueResolver` (an argument typed with a class tagged
-  `middag.inertia_entry`), `RouteScalarValueResolver` and
-  `UnresolvableClosureArgumentValueResolver`, with the priorities of the
-  argument record. A controller is a service tagged `controller.service_arguments`
+  The framework adds its own, with the priorities of the argument record: for a
+  form (`FormValueResolver`, the public one), for a form request, for a class
+  tagged `middag.inertia_entry`, for the values of the route, and the one that
+  explains why a closure cannot receive a service. A controller is a service tagged `controller.service_arguments`
   (a class that implements `ControllerInterface`, or carries `#[AsController]` or
   `#[Route]`, is tagged for you), and an action gets a service through
   Symfony's `ServiceValueResolver`. A facade swap reaches an action argument
@@ -1361,7 +1366,7 @@ Every wrong option is told in one error. An empty value counts as one not given.
 
 | Event | Priority | Listener |
 |---|---|---|
-| `kernel.request` | 1024 | `RequestIdListener::begin` (the id of the request) |
+| `kernel.request` | 1024 | the id of the request begins |
 | `kernel.request` | 384 | `InertiaRequestListener`, the settings (only with `inertia`) |
 | `kernel.request` | 256 | Symfony `ValidateRequestListener` (an untrusted `Host` is a 400) |
 | `kernel.request` | 252 | `RateLimitListener` (429 with `Retry-After`) |
@@ -1373,13 +1378,13 @@ Every wrong option is told in one error. An empty value counts as one not given.
 | `kernel.controller` | 128 | `RouteAccessListener`: login, capability, then CSRF |
 | `kernel.controller` | 118 | `CsrfTokenShareListener` |
 | `kernel.controller` | 64 | route middleware |
-| `kernel.response` | 1024, -256 | `RequestIdListener`: `X-Request-Id` in the answer |
+| `kernel.response` | 1024, -256 | `X-Request-Id` in the answer |
 | `kernel.response` | -15 | `CorsListener::onResponse` |
 | `kernel.response` | -100 | `XsrfCookieListener` |
 | `kernel.response` | -200 | `SecurityHeadersListener`: `nosniff`, `frame-ancestors`, `X-Frame-Options`, `Referrer-Policy`, HSTS on a secure request outside debug; never overwrites a header |
 | `kernel.response` | -1000, -1001 | session cache control, session save |
-| `kernel.terminate` | -1024 | `HttpResetServicesListener` |
-| `kernel.terminate` | -2048 | `RequestIdListener::end` |
+| `kernel.terminate` | -1024 | the services with state are reset |
+| `kernel.terminate` | -2048 | the id of the request ends |
 
 Session, then flash, then CSRF holds by construction, with or without an authenticator: the composition always owns a session, so an unsafe method without a valid token is a 403 `csrf_token_mismatch` (`StandaloneApp::csrfEnabled()`).
 
@@ -1420,6 +1425,28 @@ form.
 - `Runtime\ServiceMap`, with `with()`, `get()` and `has()`. Register the
   services in the container (`config/services.php` or a module's `build()`).
 
+**Types that are `@internal` now**
+
+Only the library connects them. They keep their names and what they do, and the
+container goes on building them. Do not use them from outside.
+
+- `Bus\DependencyInjection\MessageRoutingPass`
+- `Bus\DependencyInjection\MessengerServices`
+- `Http\ArgumentResolver\FormRequestValueResolver`
+- `Http\ArgumentResolver\InertiaValueResolver`
+- `Http\ArgumentResolver\RouteScalarValueResolver`
+- `Http\ArgumentResolver\UnresolvableClosureArgumentValueResolver`
+- `Http\EventListener\DebugMarkListener`
+- `Http\EventListener\ExceptionRenderListener`
+- `Http\EventListener\RequestIdListener`
+- `Http\EventListener\ValidationFailedListener`
+- `Http\EventListener\WrappedExceptionUnwrapListener`
+- `Http\Inertia\InertiaSharedPropsResetter`
+- `Kernel\EventListener\HttpResetServicesListener`
+
+The constructors of the public listeners and of `FormValueResolver` are
+`@internal` too: get the object from the container, never with `new`.
+
 **Removed `@api` methods**
 
 - `AbstractModule::registerControllers()`, `AbstractModule::discoverClassesBySuffix()`
@@ -1454,12 +1481,6 @@ form.
   composition's session and token storage. A string that is not a concrete
   authenticator class fails `create()`. Existing calls keep working.
 
-- `ValidationFailedListener::__construct(ValidationErrorBag $errorBag, ?ValidatorInterface $validator = null)`:
-  `$errorBag` has no default any more. Its type is `@internal`, so the
-  constructor is container-only: get the listener from the container that
-  `HttpKernelFactory::register()` builds, never with `new`.
-- `FormRequestValueResolver::__construct(ContainerInterface $locator, ViolationKeyMap $keyMap, ?ValidatorInterface $validator = null, ?TranslatorInterface $translator = null)`:
-  the key map is the new second argument.
 - `AbstractFormRequest::useValidator(ValidatorInterface $validator, ViolationKeyMap $keyMap, ?TranslatorInterface $translator = null)`:
   the key map is the new second argument, and the translator moves to the
   third.
@@ -2328,13 +2349,13 @@ route default that is not a placeholder (`_format`, `_locale`) does not shift
 its arguments. A route closure can take the `Request`, the route values and a
 mapped DTO; it cannot take a service, because it is not a service subscriber:
 asking for one is an explicit `LogicException` that names the closure and the
-argument (`UnresolvableClosureArgumentValueResolver`), never `null` and never a
+argument, never `null` and never a
 generic 500. A controller that is not registered as a service, with a service
 argument, gets the same kind of error.
 
 When the argument is typed `int`, `float`, `bool` or `string`, the value is
 coerced as Symfony 8.1's `RequestAttributeValueResolver` coerces it, on 7.4
-too (`RouteScalarValueResolver`): `06` reaches an `int` as `6`. The exception is a fraction for an `int`, which
+too: `06` reaches an `int` as `6`. The exception is a fraction for an `int`, which
 Symfony cuts and this library refuses. A value that
 cannot be coerced (`abc`, a fraction such as `1.5` or an overflowing number for
 an `int`, `maybe` for a `bool`) is a `NotFoundHttpException`, so the response
@@ -2452,7 +2473,7 @@ for a route closure.
 ## Error responses
 
 The kernel maps a failure to a status and a log line with Symfony's
-`ErrorListener`, and the framework's `ExceptionRenderListener` hands the result
+`ErrorListener`, and a listener of the framework hands the result
 to `DefaultExceptionRenderer` (or the host's `ExceptionRendererInterface`),
 which writes the body. Status, log and body are three separate steps:
 
@@ -2961,8 +2982,8 @@ slot.
 ## Bus and scheduler
 
 The bus is Symfony Messenger and the scheduler is Symfony Scheduler, assembled by
-definitions that mirror FrameworkBundle (`MessengerServices`,
-`MessengerConfigurator`, `MessengerOptions`). Handlers use `#[AsMessageHandler]`;
+definitions that mirror FrameworkBundle (`MessengerConfigurator`,
+`MessengerOptions`). Handlers use `#[AsMessageHandler]`;
 recurring work uses `#[RecurringCommand]`, which `RecurringCommandCatalog`
 exposes to a host. The worker is Symfony's `Worker`, built by `WorkerFactory`
 with the official listeners. A transport that is not synchronous needs a failure
