@@ -71,9 +71,17 @@ final class RequestId
         $this->external = $external;
     }
 
+    /**
+     * 32 lowercase hexadecimal digits, and never all of them zero: the form that a
+     * trace of the W3C takes as its id.
+     */
     public static function generate(): string
     {
-        return bin2hex(random_bytes(8));
+        do {
+            $bytes = random_bytes(16);
+        } while ($bytes === str_repeat("\0", 16));
+
+        return bin2hex($bytes);
     }
 
     /**
