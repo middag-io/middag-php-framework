@@ -124,10 +124,10 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
         $name = IndexName::toDrop($tableName, $indexName, IndexName::POSTGRESQL_MAX_BYTES);
 
         if ($this->indexBelongsTo($tableName, $name)) {
-            $columns = $this->connection->fetchAll(sprintf('PRAGMA index_info(%s)', $this->quote($name)));
-            usort($columns, static fn (array $a, array $b): int => $a['seqno'] <=> $b['seqno']);
-            DescriptorFields::refuseAnotherIndex($tableName, $indexName, $fields, array_column($columns, 'name'));
+            DescriptorFields::refuseAnotherIndex($tableName, $indexName, $fields, $this->columnsOf($name));
             $this->connection->execute(sprintf('DROP INDEX IF EXISTS %s', $this->quote($name)));
+        } elseif ($this->indexBelongsTo($tableName, $indexName)) {
+            DescriptorFields::refuseIndexWithoutTheTable($tableName, $indexName, $name, $fields, $this->columnsOf($indexName));
         }
     }
 
@@ -185,6 +185,17 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
             "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND name = ?",
             [$tableName, $indexName],
         ) !== null;
+    }
+
+    /**
+     * @return list<null|string> null for an expression
+     */
+    private function columnsOf(string $index): array
+    {
+        $columns = $this->connection->fetchAll(sprintf('PRAGMA index_info(%s)', $this->quote($index)));
+        usort($columns, static fn (array $a, array $b): int => $a['seqno'] <=> $b['seqno']);
+
+        return array_column($columns, 'name');
     }
 
     private function quote(string $name): string

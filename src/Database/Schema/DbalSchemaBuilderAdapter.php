@@ -146,18 +146,17 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
             DescriptorFields::refuseAnotherIndex($tableName, $indexName, $fields, $withExpression, $exact);
         }
 
+        $columnsOf = static fn (string $index): array => array_map(
+            static fn (IndexedColumn $column): string => $column->getColumnName()->getIdentifier()->getValue(),
+            $current->getIndex($index)->getIndexedColumns(),
+        );
+
         if ($current->hasIndex($name)) {
-            DescriptorFields::refuseAnotherIndex(
-                $tableName,
-                $indexName,
-                $fields,
-                array_map(
-                    static fn (IndexedColumn $column): string => $column->getColumnName()->getIdentifier()->getValue(),
-                    $current->getIndex($name)->getIndexedColumns(),
-                ),
-                $exact,
-            );
+            DescriptorFields::refuseAnotherIndex($tableName, $indexName, $fields, $columnsOf($name), $exact);
             $schemaManager->alterTable(new TableDiff($current, droppedIndexes: [$current->getIndex($name)]));
+        } elseif (strtolower($indexName) !== 'primary' && $current->hasIndex($indexName)) {
+            // DBAL lists the primary key as an index of the name "primary".
+            DescriptorFields::refuseIndexWithoutTheTable($tableName, $indexName, $name, $fields, $columnsOf($indexName), $exact);
         }
     }
 

@@ -11,7 +11,8 @@ that already runs one has to look at.
 
 ### To 2.0.0-rc.50
 
-- **A commit that gave no answer says that the data may have been saved,** and so does a transaction that the database ended by itself. The message of the `MiddagPersistenceException` is another one. Look at the data before you repeat the operation. The cache is cleared in both cases. When the application throws an exception of its own after the database ended the transaction, the caller gets that one, and the log has the warning.
+- **A commit that gave no answer says that the data may have been saved,** and so does a transaction that the database ended by itself. The message of the `MiddagPersistenceException` is another one. Look at the data before you repeat the operation. The cache is cleared in both cases. When the application throws an exception of its own after the database ended the transaction, the caller gets that one, and the log has the warning. A `PdoConnectionAdapter` that you build by hand has no log, so nothing says it there.
+- **`dropIndex()` of `SqliteSchemaBuilderAdapter` and of `DbalSchemaBuilderAdapter` refuses an index that has the name you say, and not the name of the table before it.** It did nothing, and said nothing. Drop it with SQL.
 
 ### To 2.0.0-rc.49
 

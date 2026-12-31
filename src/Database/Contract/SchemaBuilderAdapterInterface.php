@@ -78,11 +78,15 @@ interface SchemaBuilderAdapterInterface
      * An index that does not exist is not an error: a migration that stopped in the
      * middle runs again. A failure of the database is one.
      *
+     * Where the library puts the name of the table before the one of the index, an index
+     * over these columns that has the bare name is refused, and not passed over. An index
+     * of any other name is not told, also over the same columns.
+     *
      * @param string       $tableName physical table name
      * @param string       $indexName index name to drop, as the descriptor says it
      * @param list<string> $fields    the columns that the index covers, in their order
      *
-     * @throws MiddagPersistenceException when $fields is empty, or when the index with that name covers other columns
+     * @throws MiddagPersistenceException when $fields is empty, or when the index with that name covers other columns, or does not have the name of the table before it
      */
     public function dropIndex(string $tableName, string $indexName, array $fields): void;
 

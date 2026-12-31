@@ -39,6 +39,9 @@ final class TransactionGuard
     /** What is said when the database ended the transaction by itself. */
     public const string ENDED = 'The database ended the transaction before its commit, so part or all of it may have been saved. Look before you do it again.';
 
+    /** What is said when the commit failed, and nobody refused it. */
+    public const string NO_ANSWER = 'SQL commit failed, and the data may have been saved. Look before you do it again';
+
     /** White space and comments, except the ones with `!`, which MySQL and MariaDB run. */
     private const string GAP = '(?>\s|/\*(?!M?!).*?\*/|--[^\n]*\n|\#[^\n]*\n)';
 
@@ -185,17 +188,23 @@ final class TransactionGuard
     }
 
     /**
-     * What the caller reads when the commit itself failed. Only an answer of the
-     * database that refuses it says that nothing was saved: with the connection
-     * lost, the commit may have been done before.
+     * Whether a commit that failed was refused, so that nothing was saved. Only an
+     * answer of the database says so: with the connection lost, the commit may have
+     * been done before. With no error of a database, Doctrine refused to send it.
+     */
+    public function refusedTheCommit(?PDOException $cause): bool
+    {
+        return !$cause instanceof PDOException
+            || preg_match('/^(?:23|40(?!003))/', (string) ($cause->errorInfo[0] ?? '')) === 1
+            || ($this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite' && !$this->hasEnded());
+    }
+
+    /**
+     * What the caller reads when the commit itself failed.
      */
     public function commitFailure(?PDOException $cause): string
     {
-        $state = (string) ($cause->errorInfo[0] ?? '');
-        $refused = preg_match('/^(?:23|40(?!003))/', $state) === 1
-            || ($this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite' && !$this->hasEnded());
-
-        return $refused ? 'SQL commit failed' : 'SQL commit failed, and the data may have been saved. Look before you do it again';
+        return $this->refusedTheCommit($cause) ? 'SQL commit failed' : self::NO_ANSWER;
     }
 
     /**

@@ -165,7 +165,8 @@ final class AfterCommitQueue
 
     /**
      * The innermost boundary ended, and nobody knows whether it was saved: the
-     * server ended the transaction by itself, or the commit failed.
+     * server ended the transaction by itself, or the commit had no answer. A commit
+     * that the database refused is a `rollback()`.
      *
      * The work of the boundary never runs, and the log says so. The cache is still
      * cleared, because the value of before may be the wrong one now: after the

@@ -221,14 +221,19 @@ final class SqliteSchemaBuilderAdapterTest extends TestCase
         self::assertSame([], $this->indexNames($pdo, $table));
     }
 
-    public function testDropIndexLeavesAnIndexWithAnotherName(): void
+    public function testDropIndexRefusesAnIndexMadeByHandWithTheBareName(): void
     {
         $pdo = $this->pdo();
         $adapter = new SqliteSchemaBuilderAdapter(new PdoConnectionAdapter($pdo));
         $adapter->createTable($this->longDescriptor('jobs', []));
         $pdo->exec('CREATE INDEX idx_status ON jobs (status)');
 
-        $adapter->dropIndex('jobs', 'idx_status', ['status']);
+        try {
+            $adapter->dropIndex('jobs', 'idx_status', ['status']);
+            self::fail('The index is there, and nothing was said.');
+        } catch (MiddagPersistenceException $refusal) {
+            self::assertStringContainsString('nothing was dropped', $refusal->getMessage());
+        }
 
         self::assertSame(['idx_status'], $this->indexNames($pdo, 'jobs'));
     }

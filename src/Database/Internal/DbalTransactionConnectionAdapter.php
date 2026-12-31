@@ -258,8 +258,8 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
     /**
      * The transaction itself; its list of work after the commit stays open.
      *
-     * @param bool $unknown whether it failed and may have been saved: its own commit
-     *                      failed, or the database had ended it
+     * @param bool $unknown whether it failed and may have been saved: its commit
+     *                      had no answer, or the database had ended it
      */
     private function outermost(callable $work, bool &$unknown): mixed
     {
@@ -271,17 +271,18 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
             $result = $this->afterCommit->during($work, $this);
             $this->guard->assertCanCommit();
             $this->assertLevel(1);
+            // Whatever it throws, unless the database is known to have refused it.
             $unknown = true;
-            $this->commit();
+            $this->commit($unknown);
 
             return $result;
         } catch (Throwable $throwable) {
             $ended = $this->guard->hasEnded();
             $unknown = $unknown || $ended;
 
-            // Whoever called receives the exception of the application, which does not say it.
-            if ($ended && !$throwable instanceof MiddagPersistenceException) {
-                $this->logger->error(TransactionGuard::ENDED, ['exception' => $throwable]);
+            // Whoever called receives an exception that is not of the library, and does not say it.
+            if ($unknown && !$throwable instanceof MiddagPersistenceException) {
+                $this->logger->error($ended ? TransactionGuard::ENDED : TransactionGuard::NO_ANSWER . '.', ['exception' => $throwable]);
             }
 
             try {
@@ -306,7 +307,10 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
         }
     }
 
-    private function commit(): void
+    /**
+     * @param bool $unknown false when the commit was refused, so that nothing was saved
+     */
+    private function commit(bool &$unknown): void
     {
         try {
             $this->connection->commit();
@@ -318,6 +322,7 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
             }
 
             $cause = $cause instanceof PDOException ? $cause : null;
+            $unknown = !$this->guard->refusedTheCommit($cause);
 
             throw new MiddagPersistenceException($this->guard->commitFailure($cause) . '.', 0, $cause instanceof PDOException ? DriverFailure::withoutValues($cause) : $dbalException);
         }
