@@ -130,6 +130,7 @@ The text of the exception, its previous exceptions and its trace are in the log.
 
 - With no PSR-3 logger bound, the text is recorded nowhere. Bind one in production.
 - Rows written up to `2.0.0-rc.34` keep the text they have. `messenger:failed:retry` replaces it, also when the retry fails again, and `messenger:failed:remove` deletes the row.
+- `messenger:failed:show` and `messenger:failed:retry` with `-vv` write the fields of the message as they are, with the personal data and the secrets that they have. The redactor does not read them. Do not send that output to a log or to a ticket.
 - For a row that cannot be decoded, `messenger:failed:show` can print the error it meets while it reads the row, a text that is not stored. This is Symfony's behaviour: 8.1 prints it with `-vv`; 7.4 always prints it, and its Doctrine transport removes that row.
 
 This differs from Symfony, which writes the text in the row. Decision: [FW-008](decisions/FW-008-command-bus-async-job-model.md#deliberate-exceptions).
