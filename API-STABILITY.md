@@ -584,6 +584,7 @@ Every type tagged `@api` in `src/`, by concern. `tests/Tooling/ApiStabilityListT
 - `Middag\Framework\Security\Contract\SignatureVerifierInterface`
 - `Middag\Framework\Security\Enum\SignatureEncoding`
 - `Middag\Framework\Security\HmacSignatureVerifier`
+- `Middag\Framework\Security\UnicodePasswordHasher`
 
 ### Shared
 
@@ -722,7 +723,7 @@ A port is a contract the framework calls, or whose result a host hands to the fr
 | `Middag\Framework\Observability\Contract\ProfileCollectorInterface` | C | `@api`, full promise | `Observability\ProfileCollector` |
 | `Middag\Framework\Security\Contract\SignatureVerifierInterface` | C | `@api`, full promise | `Security\HmacSignatureVerifier` |
 | `Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface` | C | `@api`, full promise | `Shared\Date\UtcInputTimeZoneProvider` (bound by the framework defaults) |
-| `Symfony\Component\PasswordHasher\PasswordHasherInterface` | C | `@api`, full promise | Symfony `NativePasswordHasher` (bound by the framework defaults) |
+| `Symfony\Component\PasswordHasher\PasswordHasherInterface` | C | `@api`, full promise | `Security\UnicodePasswordHasher`, over Symfony's `NativePasswordHasher` (bound by the framework defaults) |
 | `Middag\Framework\Http\Contract\CapabilityDefinitionInterface` | D | `@api` of the adapter that owns it (host-specific) | none: capability definitions are the host's own (host-specific) |
 | `Middag\Framework\Http\Contract\DeclaresCapabilitiesInterface` | E | `@api`, full promise | none: optional, for a `CapabilityCheckerInterface` that knows which capabilities exist |
 | `Middag\Framework\Kernel\Contract\ModuleLoaderInterface` | E | `@api`, full promise; the five row keys are the required minimum and the row shape is open | `Kernel\Module\ModuleLoader` (closed list, FW-025) |
@@ -2504,8 +2505,9 @@ which writes the body. Status, log and body are three separate steps:
   `password` or `token` reaches the log redacted, the trace carries no argument
   values, and a logger that throws does not change the response.
 - **The line of `MiddagLineFormatter`** is `[date] [origin] [actor] LEVEL: message`, and a
-  program may read it so: these five keep their place and their order. The context, in
-  JSON, comes after them, and so does whatever a later version adds.
+  program may read it so: these five keep their place and their order until the next
+  MAJOR. What comes after them, the context in JSON, may gain fields, and a long text may
+  be cut.
 - **Envelope.** A JSON error has one shape, `{success: false, error, message}`,
   whoever writes it: `DefaultExceptionRenderer`, the 422 of a failed validation
   (which adds `errors`) and `ApiResponses::errorResponse()`. `error` is a
@@ -3079,26 +3081,59 @@ retry has to run.
 
 ## Password hashing
 
-The port is Symfony's `PasswordHasherInterface`, bound to its
+The port is Symfony's `PasswordHasherInterface`, bound to
+`Middag\Framework\Security\UnicodePasswordHasher`, which passes the work to Symfony's
 `NativePasswordHasher`:
 
 - `hash(string $plainPassword): string`,
   `verify(string $hashedPassword, string $plainPassword): bool` (the stored
   hash first) and `needsRehash(string $hashedPassword): bool`.
-- A plaintext over 4096 bytes is refused by `hash()` with an
+- The text is put in Unicode NFC before the hash is made and before it is checked, so the
+  same letter typed in two keyboards is the same password. What only looks alike stays
+  different. Bytes that are not valid UTF-8 go on as they came.
+- `verify()` tries the text as it was typed too, for a hash made without NFC, here or in
+  another system. A wrong password costs two slow checks when the text is not in NFC: who
+  limits attempts counts on two.
+- `rehash(string $hashedPassword, string $plainPassword): ?string` answers the hash to keep
+  instead of the old one, when the cost changed or when only the text as it was typed
+  opened it. `null` means that there is nothing to keep, **also when the password is
+  wrong**: only `verify()` answers if the person may enter.
+- A plaintext over 4096 bytes, counted after NFC, is refused by `hash()` with an
   `InvalidPasswordException`, and `verify()` returns false for it.
 - With bcrypt, a password over 72 bytes or with a NUL byte is pre-hashed, so
   no byte of it is ignored.
 - A hash made by the framework's former hasher (plain bcrypt) for a password
   over 72 bytes no longer verifies: the user resets the password. Shorter
-  passwords verify as before, and `needsRehash()` tells when to store a new
-  hash after a successful login.
+  passwords verify as before.
+- An application that binds its own `PasswordHasherInterface` receives its own, and
+  `UnicodePasswordHasher` is not a service then: NFC is the work of that hasher. To have
+  the two, wrap it. A container with two hashers does not compile.
 
 Both `verify()` parameters are strings, so pass them by name to make the
 order explicit:
 
 ```php
-$hasher->verify(hashedPassword: $storedHash, plainPassword: $password);
+if (!$hasher->verify(hashedPassword: $storedHash, plainPassword: $password)) {
+    // refuse
+}
+
+$new = $hasher->rehash(hashedPassword: $storedHash, plainPassword: $password);
+
+if ($new !== null) {
+    // UPDATE ... SET hash = $new WHERE id = ... AND hash = $storedHash
+}
+```
+
+The old hash goes in the `WHERE`: without it, a sign-in at the same time as a change of
+password puts the old password back. For a person that does not exist, check a false hash
+through this same service, with the same cost, so the time does not say who exists.
+
+To wrap a hasher of your own, always write the argument:
+
+```php
+$services->set(MyHasher::class);
+$services->set(UnicodePasswordHasher::class)->args([service(MyHasher::class)]);
+$services->alias(PasswordHasherInterface::class, UnicodePasswordHasher::class);
 ```
 
 ## Depending on the framework safely

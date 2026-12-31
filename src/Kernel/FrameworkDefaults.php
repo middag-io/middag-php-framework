@@ -54,6 +54,7 @@ use Middag\Framework\Persistence\Contract\EntityTypeRegistryInterface;
 use Middag\Framework\Persistence\Entity\EntityTypeRegistry;
 use Middag\Framework\Persistence\Loader\EntityTypeRegistrar;
 use Middag\Framework\Persistence\Query\ListReader;
+use Middag\Framework\Security\UnicodePasswordHasher;
 use Middag\Framework\Shared\Contract\InputTimeZoneProviderInterface;
 use Middag\Framework\Shared\Date\IsoDateParser;
 use Middag\Framework\Shared\Date\UtcInputTimeZoneProvider;
@@ -80,7 +81,6 @@ use Symfony\Component\Mailer\Mailer;
 use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
-use Symfony\Component\PasswordHasher\Hasher\NativePasswordHasher;
 use Symfony\Component\PasswordHasher\PasswordHasherInterface;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
@@ -195,8 +195,8 @@ final class FrameworkDefaults
     private static function registerInfrastructureDefaults(ContainerBuilder $container): void
     {
         if (!$container->has(PasswordHasherInterface::class)) {
-            $container->register(NativePasswordHasher::class, NativePasswordHasher::class);
-            $container->setAlias(PasswordHasherInterface::class, NativePasswordHasher::class);
+            $container->register(UnicodePasswordHasher::class, UnicodePasswordHasher::class);
+            $container->setAlias(PasswordHasherInterface::class, UnicodePasswordHasher::class);
         }
 
         // The standalone mailer drops mail over null://null; a host binds its
