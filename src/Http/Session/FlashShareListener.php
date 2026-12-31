@@ -49,6 +49,9 @@ use Symfony\Component\HttpKernel\KernelEvents;
  */
 final readonly class FlashShareListener
 {
+    /**
+     * @internal only the kernel builds it
+     */
     public function __construct(
         private string $errorsKey = FlashedErrors::DEFAULT_KEY,
         private ?HostSessionStorage $hostSession = null,

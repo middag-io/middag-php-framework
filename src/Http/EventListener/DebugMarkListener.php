@@ -24,7 +24,7 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * when the kernel runs with debug on. The request attributes stay exactly
  * those the router sets.
  *
- * @api
+ * @internal
  */
 final readonly class DebugMarkListener
 {

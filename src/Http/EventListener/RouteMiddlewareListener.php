@@ -54,6 +54,9 @@ final readonly class RouteMiddlewareListener
     /** Request attribute holding the instances whose `before()` ran. */
     public const string ATTRIBUTE = '_middag_route_middleware';
 
+    /**
+     * @internal only the kernel builds it
+     */
     public function __construct(
         private ContainerInterface $locator,
         private ActionAttributeReader $reader = new ActionAttributeReader(),

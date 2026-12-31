@@ -37,6 +37,9 @@ use Symfony\Component\HttpKernel\KernelEvents;
  */
 final readonly class RequestSessionListener
 {
+    /**
+     * @internal only the kernel builds it
+     */
     public function __construct(
         private SessionInterface $session,
         private ?HostSessionStorage $hostSession = null,

@@ -25,7 +25,7 @@ use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
  * also works for closure route handlers. Only classes in the locator are
  * resolved; any other type is left to the next resolver.
  *
- * @api
+ * @internal
  */
 final readonly class InertiaValueResolver implements ValueResolverInterface
 {

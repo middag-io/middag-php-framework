@@ -34,7 +34,7 @@ use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
  * A controller given as a class name or `[class, method]` is not handled here:
  * `NotTaggedControllerValueResolver` reports it.
  *
- * @api
+ * @internal
  */
 final class UnresolvableClosureArgumentValueResolver implements ValueResolverInterface
 {

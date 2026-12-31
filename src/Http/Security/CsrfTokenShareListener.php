@@ -67,6 +67,9 @@ final readonly class CsrfTokenShareListener
 
     private const string SESSION_ID_ATTRIBUTE = '_middag_csrf_session_id';
 
+    /**
+     * @internal only the kernel builds it
+     */
     public function __construct(
         private CsrfTokenVerifierInterface $verifier,
         private AccessRequirementReader $reader,

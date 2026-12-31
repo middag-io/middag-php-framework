@@ -15,6 +15,9 @@ namespace Middag\Framework\Privacy;
 /**
  * Why {@see StoredMessagesPlace} keeps a message after an erasure.
  *
+ * An open enum: a MINOR may add a reason. Code that turns it into a text keeps
+ * an answer for a reason it does not know.
+ *
  * @api
  */
 enum StoredMessageKept: string

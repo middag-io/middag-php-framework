@@ -42,7 +42,7 @@ use Symfony\Component\DependencyInjection\Reference;
  * adds it at priority 10. It does nothing on a container with no
  * `messenger.receiver` tag and no `messenger.message` tag.
  *
- * @api
+ * @internal
  */
 final class MessageRoutingPass implements CompilerPassInterface
 {

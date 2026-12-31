@@ -72,6 +72,9 @@ use Symfony\Component\HttpKernel\KernelEvents;
  */
 final readonly class RouteAccessListener
 {
+    /**
+     * @internal only the kernel builds it
+     */
     public function __construct(
         private AccessGate $gate,
         private AccessRequirementReader $reader,

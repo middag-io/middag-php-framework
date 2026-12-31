@@ -48,6 +48,8 @@ final readonly class XsrfCookieListener
     public const string COOKIE = 'XSRF-TOKEN';
 
     /**
+     * @internal only the kernel builds it
+     *
      * @param null|''|'lax'|'none'|'strict' $sameSite the values Cookie accepts; it rejects any other
      */
     public function __construct(

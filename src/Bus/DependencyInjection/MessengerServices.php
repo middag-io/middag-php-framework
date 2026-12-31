@@ -25,7 +25,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
  * A component that wants transports calls the two registrars itself, before the
  * defaults.
  *
- * @api
+ * @internal
  */
 final class MessengerServices
 {

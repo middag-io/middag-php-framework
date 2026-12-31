@@ -35,7 +35,7 @@ use WeakMap;
  * another one still wins, and again at the end, only when a step in between
  * replaced the whole answer.
  *
- * @api
+ * @internal
  */
 final readonly class RequestIdListener
 {
