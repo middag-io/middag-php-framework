@@ -19,6 +19,7 @@ use Middag\Framework\Database\Schema\MigrationRunner;
 use Middag\Framework\Database\Schema\MysqlVersionTracker;
 use Middag\Framework\Database\Schema\SchemaBuilder;
 use Middag\Framework\Database\Schema\SqliteSchemaBuilderAdapter;
+use Middag\Framework\Exception\MiddagPersistenceException;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -95,6 +96,31 @@ final class MigrationRunnerTest extends TestCase
         $this->runner($builder, $adapter, $connection)->upgrade(0);
 
         self::assertSame(['items_idx_items_name'], $this->indexNames($connection, 'items'));
+    }
+
+    public function testAWrongDescriptorStopsTheRunBeforeTheFirstChange(): void
+    {
+        foreach ([['indexes' => [['name' => 'by_name', 'columns' => ['name']]]], ['keys' => [['type' => 'primary', 'columns' => ['name']]]]] as $wrong) {
+            $connection = $this->connection();
+            $adapter = new SqliteSchemaBuilderAdapter($connection);
+            $adapter->createTable($this->itemsDescriptor());
+            $runner = $this->runner(
+                (new SchemaBuilder())->register($this->tagsDescriptor())->register([...$this->itemsDescriptor(), ...$wrong]),
+                $adapter,
+                $connection,
+            );
+
+            foreach ([$runner->install(...), static fn () => $runner->upgrade(0)] as $run) {
+                try {
+                    $run();
+                    self::fail('the descriptor was accepted');
+                } catch (MiddagPersistenceException $exception) {
+                    self::assertStringContainsString('of the table "items" uses "columns"', $exception->getMessage());
+                }
+
+                self::assertFalse($adapter->tableExists('tags'), 'the table of a good descriptor, before the wrong one');
+            }
+        }
     }
 
     public function testUpgradeIndexConvergenceIsIdempotent(): void

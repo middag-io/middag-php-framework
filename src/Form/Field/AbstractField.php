@@ -287,7 +287,7 @@ abstract class AbstractField implements FieldInterface
      * Convert a stored {key, component} i18n intent into the ui Translatable VO.
      *
      * The fluent label()/help() carry a translation key plus the host
-     * component; ui 0.5.0 models that as Translatable, where the old
+     * component; ui models that as Translatable, where the
      * `component` is the i18n `domain`. A null intent stays null (raw/no label).
      *
      * @param null|array{key: string, component: string} $intent

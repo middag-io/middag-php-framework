@@ -137,10 +137,8 @@ enum Operator: string
     /*
      * There is deliberately no verbatim-SQL case here.
      *
-     * `Raw = 'RAW'` existed until 1.13.0 and its own docblock said "never use with
-     * user-provided input" — a warning nothing enforced. Every compiler that saw it
-     * returned the value as SQL with no parameter binding, so the one thing downstream
-     * could not do was check it. A case every implementation has to refuse is a case
+     * A compiler would return its value as SQL with no parameter binding, and nobody
+     * downstream could check it. A case every implementation has to refuse is a case
      * that only exists to be refused.
      *
      * A verbatim SQL fragment is not an operator: a downstream package that needs one

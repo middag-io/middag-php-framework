@@ -18,7 +18,7 @@ use Middag\Framework\Bus\Context\Impersonation;
  * Contract for resolving the current user context.
  *
  * Adapters implement using their platform's user system:
- * - Moodle: user_support::get_current_user_id()
+ * - Moodle: the `id` of the global `$USER`
  * - WordPress: get_current_user_id()
  *
  * @api

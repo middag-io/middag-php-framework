@@ -9,6 +9,13 @@ supported releases.
 A release candidate has no support promise. This section says what a project
 that already runs one has to look at.
 
+### To 2.0.0-rc.49
+
+- **`columns` is refused in an index and in a key of a schema descriptor.** Write `fields`. The error names the table, and comes before any table changes.
+- **`htmlBootstrap` receives the page, its JSON and the request.** Take the third argument out, and write the JSON in a `<script type="application/json" data-page="app">`, where it is already safe. A closure given straight to `InertiaFactory::setHtmlBootstrap()` receives the first two.
+- **A message that a version before 2.0.0-rc.41 put in the queue is not read any more.** Run or remove the ones that wait, and the ones in the failures, before the update.
+- **`middag-io/moodle` 2.0.0-rc.39 and `middag-io/wordpress` 2.0.0-rc.27 are the lowest that run with this version.** Composer refuses an earlier one. Update them together.
+
 ### To 2.0.0-rc.48
 
 **A full page visit says when the action accepted what was sent.** On an Inertia visit with

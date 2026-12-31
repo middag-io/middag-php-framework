@@ -104,28 +104,22 @@ final class IndexNameTest extends TestCase
         );
     }
 
-    public function testDropCandidatesListTheFittedThenTheLegacyNames(): void
+    public function testTheNameToDropIsTheQualifiedOne(): void
     {
-        $table = str_repeat('t', 40);
-        $index = str_repeat('i', 40);
-        $qualified = $table . '_' . $index;
-
+        self::assertSame('orders_status', IndexName::toDrop('orders', 'status', IndexName::POSTGRESQL_MAX_BYTES));
         self::assertSame(
-            [
-                IndexName::fit($qualified, IndexName::POSTGRESQL_MAX_BYTES),
-                $qualified,
-                substr($qualified, 0, 63),
-                $index,
-            ],
-            IndexName::dropCandidates($table, $index, IndexName::POSTGRESQL_MAX_BYTES),
+            IndexName::qualified(str_repeat('t', 40), str_repeat('i', 40), IndexName::POSTGRESQL_MAX_BYTES),
+            IndexName::toDrop(str_repeat('t', 40), str_repeat('i', 40), IndexName::POSTGRESQL_MAX_BYTES),
         );
     }
 
-    public function testDropCandidatesForAShortNameHaveNoDuplicates(): void
+    public function testAGeneratedNameOfTheTableIsDroppedAsItIs(): void
     {
-        self::assertSame(
-            ['orders_status', 'status'],
-            IndexName::dropCandidates('orders', 'status', IndexName::POSTGRESQL_MAX_BYTES),
-        );
+        foreach ([false, true] as $unique) {
+            $name = IndexName::generated('orders', ['status', 'owner'], $unique, IndexName::POSTGRESQL_MAX_BYTES);
+
+            self::assertSame($name, IndexName::toDrop('orders', $name, IndexName::POSTGRESQL_MAX_BYTES));
+            self::assertSame('jobs_' . $name, IndexName::toDrop('jobs', $name, IndexName::POSTGRESQL_MAX_BYTES), 'the name of another table');
+        }
     }
 }

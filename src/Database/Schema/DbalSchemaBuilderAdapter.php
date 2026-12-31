@@ -47,6 +47,8 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
 
     public function createTable(array $descriptor): void
     {
+        DescriptorFields::check($descriptor);
+
         $tableName = $this->identifier((string) $descriptor['name'], 'table name');
 
         // Idempotent, mirroring the bespoke adapters' CREATE TABLE IF NOT EXISTS.
@@ -123,18 +125,13 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
     {
         // Identifier-based adapter: dbal resolves the index by name; $fields is
         // only consumed by field-set adapters (Moodle xmldb).
-        // The fitted table-qualified name comes first (what createTable() and
-        // addIndex() emit); the other candidates match names stored before
-        // names were fitted or qualified (see IndexName::dropCandidates()).
+        // createTable() and addIndex() emit the fitted table-qualified name.
         $schemaManager = $this->connection->createSchemaManager();
         $current = $this->introspect($tableName);
+        $name = IndexName::toDrop($tableName, $indexName, IndexName::POSTGRESQL_MAX_BYTES);
 
-        foreach (IndexName::dropCandidates($tableName, $indexName, IndexName::POSTGRESQL_MAX_BYTES) as $candidate) {
-            if ($current->hasIndex($candidate)) {
-                $schemaManager->alterTable(new TableDiff($current, droppedIndexes: [$current->getIndex($candidate)]));
-
-                return;
-            }
+        if ($current->hasIndex($name)) {
+            $schemaManager->alterTable(new TableDiff($current, droppedIndexes: [$current->getIndex($name)]));
         }
     }
 
@@ -328,7 +325,7 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
      */
     private function buildIndex(string $tableName, array $index): Index
     {
-        $fields = $this->indexFields($index);
+        $fields = $this->indexFields($index, $tableName);
         $unique = !empty($index['unique']);
         $name = $this->identifier(
             $this->qualifiedIndexName($tableName, $index)
@@ -344,63 +341,24 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
     }
 
     /**
-     * Resolve index column names, tolerating both descriptor keys in use
-     * ('fields' in the MySQL adapter, 'columns' in the SQLite adapter). An
-     * index with no resolvable columns is a malformed descriptor: throw rather
-     * than hand DBAL an empty column list.
-     *
      * @param array<string, mixed> $index
      *
-     * @return list<non-empty-string>
+     * @return non-empty-list<non-empty-string>
      *
-     * @throws MiddagPersistenceException when neither key yields columns
+     * @throws MiddagPersistenceException when the index names no column, or uses `columns`
      */
-    private function indexFields(array $index): array
+    private function indexFields(array $index, string $tableName): array
     {
-        $fields = $index['fields'] ?? $index['columns'] ?? [];
-        $fields = is_array($fields) ? array_values(array_map('strval', $fields)) : [];
-
-        if ($fields === []) {
-            throw new MiddagPersistenceException(sprintf(
-                'Index "%s" must declare at least one column (descriptor key "fields" or "columns").',
-                $index['name'] ?? '(unnamed)',
-            ));
-        }
-
-        return array_map(fn (string $field): string => $this->identifier($field, 'index column name'), $fields);
+        return array_map(fn (string $field): string => $this->identifier($field, 'index column name'), DescriptorFields::ofIndex($index, $tableName));
     }
 
     /**
-     * Composite PRIMARY KEY columns from descriptor['keys'] (entries explicitly
-     * typed 'primary'). Returns [] when none — the caller then falls back to the
-     * sequence-derived single-column key.
-     *
-     * Only an explicit `type => 'primary'` is treated as the primary key. Other
-     * entries — foreign keys, or keys with no `type` — are skipped, so a foreign
-     * key declared without a type is never mis-emitted as a PRIMARY KEY, and a
-     * mixed/ordered keys array still yields the real primary regardless of order.
-     *
      * @param array<string, mixed> $descriptor
      *
      * @return list<non-empty-string>
      */
     private function primaryKeyColumns(array $descriptor): array
     {
-        foreach ($descriptor['keys'] ?? [] as $key) {
-            if (!is_array($key)) {
-                continue;
-            }
-            if (($key['type'] ?? null) !== 'primary') {
-                continue;
-            }
-            $fields = $key['fields'] ?? $key['columns'] ?? [];
-            $fields = is_array($fields) ? array_values(array_map('strval', $fields)) : [];
-
-            if ($fields !== []) {
-                return array_map(fn (string $field): string => $this->identifier($field, 'primary key column name'), $fields);
-            }
-        }
-
-        return [];
+        return array_map(fn (string $field): string => $this->identifier($field, 'primary key column name'), DescriptorFields::ofPrimaryKey($descriptor));
     }
 }

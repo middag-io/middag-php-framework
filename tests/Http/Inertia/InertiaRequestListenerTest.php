@@ -96,7 +96,7 @@ final class InertiaRequestListenerTest extends TestCase
 
                 return '/' . $route;
             },
-            htmlBootstrap: static function (array $page, string $json, string $attribute, Request $request) use (&$seen): Response {
+            htmlBootstrap: static function (array $page, string $json, Request $request) use (&$seen): Response {
                 $seen['bootstrap'] = $request->getPathInfo();
 
                 return new Response($json);

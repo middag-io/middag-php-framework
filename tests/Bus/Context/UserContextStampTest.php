@@ -51,17 +51,8 @@ final class UserContextStampTest extends TestCase
         new UserContextStamp(null, $impersonation);
     }
 
-    /**
+    /*
      * What PHP's own serializer wrote before the stamp said who acts. The object
      * is built with no constructor, so that part is not there.
      */
-    #[Test]
-    public function aStampQueuedBeforeItSaidWhoActsNamesNobody(): void
-    {
-        $stamp = unserialize(str_replace('|', "\0", 'O:45:"Middag\Framework\Bus\Context\UserContextStamp":1:{s:53:"|Middag\Framework\Bus\Context\UserContextStamp|userId";i:42;}'));
-
-        $this->assertInstanceOf(UserContextStamp::class, $stamp);
-        $this->assertSame(42, $stamp->getUserId());
-        $this->assertNull($stamp->getImpersonation());
-    }
 }

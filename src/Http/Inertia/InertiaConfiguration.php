@@ -37,7 +37,7 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * Both closures receive the current request, the main request the listener
  * serves, as their last argument: `urlGenerator($route, $parameters, $request)`
- * and `htmlBootstrap($page, $json, $attribute, $request)`. A closure reads a
+ * and `htmlBootstrap($page, $json, $request)`. A closure reads a
  * service through its own `use` list, never through the container.
  *
  * @api
@@ -45,8 +45,8 @@ use Symfony\Component\HttpFoundation\Response;
 final readonly class InertiaConfiguration
 {
     /**
-     * @param null|Closure(string, array<string, mixed>, Request): string           $urlGenerator
-     * @param null|Closure(array<string, mixed>, string, string, Request): Response $htmlBootstrap
+     * @param null|Closure(string, array<string, mixed>, Request): string   $urlGenerator
+     * @param null|Closure(array<string, mixed>, string, Request): Response $htmlBootstrap
      */
     public function __construct(
         public ?string $version = null,

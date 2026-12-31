@@ -203,17 +203,16 @@ final class InertiaResponse
         }
 
         // JSON_HEX_* flags prevent XSS: escapes ', ", <, >, & inside JSON values
-        // so they are safe for both HTML attributes and <script> blocks.
+        // so the text is safe inside a <script> block.
         $json = json_encode(
             $page,
             JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
         );
-        $attr = htmlspecialchars((string) $json, ENT_QUOTES, 'UTF-8');
 
         $bootstrap = InertiaFactory::getHtmlBootstrap();
 
         if ($bootstrap instanceof Closure) {
-            $response = $bootstrap($page, (string) $json, $attr);
+            $response = $bootstrap($page, (string) $json);
             $response->headers->add($inertiaHeaders);
 
             return $response;

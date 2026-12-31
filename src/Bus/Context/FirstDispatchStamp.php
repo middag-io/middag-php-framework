@@ -21,8 +21,8 @@ use Symfony\Component\Messenger\Stamp\StampInterface;
  *
  * The total time of a piece of work is counted from it, so a transport keeps
  * it across every redelivery and every retry, and never writes it again. A
- * message that arrives with none, from a version before the stamp existed,
- * gets one at its first reading. For a message that was sent with a delay, it
+ * message that arrives with none, such as one of the scheduler, which nobody
+ * sends, gets one at its first reading. For a message that was sent with a delay, it
  * is the instant at which that delay ends.
  *
  * With more than one in an envelope, the last counts. So a listener that sends

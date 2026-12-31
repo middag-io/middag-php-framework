@@ -53,8 +53,6 @@ final readonly class UserContextStamp implements StampInterface
 
     public function getImpersonation(): ?Impersonation
     {
-        // PHP's serializer builds the object with no constructor, so a stamp queued
-        // before this part existed has none.
-        return $this->impersonation ?? null;
+        return $this->impersonation;
     }
 }

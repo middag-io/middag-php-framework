@@ -48,10 +48,12 @@ abstract class MigrationRunner
      *
      * Idempotent — safe to call on an already-installed database.
      *
-     * @throws MiddagPersistenceException on DDL failure
+     * @throws MiddagPersistenceException on DDL failure, and before any DDL when an index or a key uses `columns`
      */
     public function install(): void
     {
+        $this->checkDescriptors();
+
         foreach ($this->builder->all() as $descriptor) {
             $table = $descriptor['name'];
 
@@ -73,10 +75,12 @@ abstract class MigrationRunner
      *
      * @param int $oldVersion the previously installed version number
      *
-     * @throws MiddagPersistenceException on DDL failure
+     * @throws MiddagPersistenceException on DDL failure, and before any DDL when an index or a key uses `columns`
      */
     public function upgrade(int $oldVersion): void
     {
+        $this->checkDescriptors();
+
         foreach ($this->builder->all() as $descriptor) {
             $table = $descriptor['name'];
 
@@ -109,7 +113,7 @@ abstract class MigrationRunner
      *
      * @param int $version the version that the descriptors describe
      *
-     * @throws MiddagPersistenceException on DDL failure
+     * @throws MiddagPersistenceException on DDL failure, and before any DDL when an index or a key uses `columns`
      */
     public function upgradeTo(int $version): void
     {
@@ -154,6 +158,17 @@ abstract class MigrationRunner
     protected function onUpgrade(int $oldVersion): void {}
 
     /**
+     * Every descriptor is read before the first change of a table, so a wrong one
+     * leaves no database halfway.
+     */
+    private function checkDescriptors(): void
+    {
+        foreach ($this->builder->all() as $descriptor) {
+            DescriptorFields::check($descriptor);
+        }
+    }
+
+    /**
      * Add the descriptor indexes that have no live index over the same ordered
      * column set.
      *
@@ -162,7 +177,7 @@ abstract class MigrationRunner
     private function addMissingIndexes(string $table, array $indexes): void
     {
         foreach ($indexes as $index) {
-            $columns = array_values($index['fields'] ?? $index['columns'] ?? []);
+            $columns = DescriptorFields::ofIndex($index, $table);
 
             if (!$this->adapter->indexExistsOnColumns($table, $columns)) {
                 $this->adapter->addIndex($table, $index);

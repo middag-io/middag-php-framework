@@ -32,7 +32,7 @@ use Throwable;
 /**
  * PSR-3 logger factory. Produces one cached `LoggerInterface` per
  * `(module, channel)` tuple backed by Monolog with a hour-bucket file
- * handler (`RotatingStreamHandler`), the legacy line format
+ * handler (`RotatingStreamHandler`), the line format
  * (`MiddagLineFormatter`), and an actor/origin processor.
  *
  * When the factory is disabled (`$enabled = false`) callers receive a

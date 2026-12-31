@@ -26,9 +26,9 @@ use Symfony\Component\HttpFoundation\Response;
  * Platform-agnostic: also exposes the optional host HTML bootstrap
  * registration point used by {@see InertiaResponse::toResponse()} for the
  * first-visit branch. The Moodle/WP adapter registers its bootstrap closure
- * during boot; the closure receives the response payload plus its safely
- * encoded JSON forms (`array $page, string $json, string $attr`) and returns
- * a {@see Response}.
+ * during boot; the closure receives the response payload and its JSON, safe
+ * inside a `<script>` (`array $page, string $json`), and returns a
+ * {@see Response}.
  *
  * Static by design (configuration seam, invariant protocol) — see the rationale
  * on {@see InertiaAdapter}.
@@ -41,7 +41,7 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class InertiaFactory
 {
-    /** @var null|Closure(array, string, string): Response */
+    /** @var null|Closure(array, string): Response */
     private static ?Closure $htmlBootstrap = null;
 
     /**
@@ -142,7 +142,7 @@ final class InertiaFactory
     /**
      * Register the host-specific HTML bootstrap closure.
      *
-     * @param Closure(array, string, string): Response $bootstrap
+     * @param Closure(array, string): Response $bootstrap
      */
     public static function setHtmlBootstrap(Closure $bootstrap): void
     {
@@ -152,7 +152,7 @@ final class InertiaFactory
     /**
      * Returns the registered HTML bootstrap closure, or null if none configured.
      *
-     * @return null|Closure(array, string, string): Response
+     * @return null|Closure(array, string): Response
      */
     public static function getHtmlBootstrap(): ?Closure
     {

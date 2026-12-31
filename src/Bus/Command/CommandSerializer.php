@@ -138,9 +138,8 @@ final class CommandSerializer implements SerializerInterface
             throw $this->undecodable('CommandSerializer could not decode the envelope stamp headers.', $throwable);
         }
 
-        // fromPayload() is the command's own contract: a row written by an older
-        // release, or by a command whose payload shape has since changed, fails
-        // here. That is still an unreadable row, not a transient failure.
+        // fromPayload() is the command's own contract: a row of a command
+        // whose payload shape has since changed fails here. That is still an unreadable row, not a transient failure.
         try {
             $command = $type::fromPayload($payload);
         } catch (Throwable $throwable) {
@@ -241,7 +240,7 @@ final class CommandSerializer implements SerializerInterface
             }
 
             // Only the last failure is written: each one before it is in the
-            // log, and a stamp read from an older row can hold raw text.
+            // log.
             if ($stampClass === ErrorDetailsStamp::class) {
                 $stamps = array_slice($stamps, -1);
             }
@@ -411,8 +410,8 @@ final class CommandSerializer implements SerializerInterface
     }
 
     /**
-     * Nothing is written when nobody acts as another person, so the row of
-     * most messages is the one of the versions before.
+     * Nothing is written when nobody acts as another person, as in most
+     * messages.
      *
      * @return array<string, mixed>
      */

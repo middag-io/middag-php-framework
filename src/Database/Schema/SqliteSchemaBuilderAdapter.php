@@ -16,7 +16,6 @@ use Middag\Framework\Database\Contract\ConnectionInterface;
 use Middag\Framework\Database\Contract\SchemaBuilderAdapterInterface;
 use Middag\Framework\Database\Contract\SqlDialectInterface;
 use Middag\Framework\Database\StandardSqlDialect;
-use Middag\Framework\Exception\MiddagPersistenceException;
 use Throwable;
 
 /**
@@ -40,6 +39,8 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
 
     public function createTable(array $descriptor): void
     {
+        DescriptorFields::check($descriptor);
+
         $table = $descriptor['name'];
         $cols = [];
         $hasSequence = false;
@@ -58,7 +59,7 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
         // A sequence column carries an inline PRIMARY KEY; otherwise honour a
         // composite PK declared in descriptor['keys'] as a table constraint.
         if (!$hasSequence) {
-            $primaryKey = $this->primaryKeyColumns($descriptor);
+            $primaryKey = DescriptorFields::ofPrimaryKey($descriptor);
 
             if ($primaryKey !== []) {
                 $cols[] = sprintf('PRIMARY KEY (%s)', $this->quoteList($primaryKey));
@@ -93,7 +94,7 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
     public function addIndex(string $tableName, array $index): void
     {
         $unique = empty($index['unique']) ? '' : 'UNIQUE';
-        $fields = $this->indexFields($index);
+        $fields = DescriptorFields::ofIndex($index, $tableName);
         $cols = $this->quoteList($fields);
         // Qualify the descriptor's (table-local) index name with the table.
         // MIDDAG descriptors name indexes per table (idiomatic for MySQL/Moodle,
@@ -109,13 +110,6 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
             ? IndexName::qualified($tableName, $explicit, IndexName::POSTGRESQL_MAX_BYTES)
             : IndexName::generated($tableName, $fields, $unique !== '', IndexName::POSTGRESQL_MAX_BYTES);
 
-        // An index stored under the full name before names were fitted is the
-        // same index: IF NOT EXISTS only checks the fitted name, so skip it
-        // here rather than create a duplicate.
-        if ($explicit !== '' && $this->hasLegacyFullName($tableName, $explicit, $name)) {
-            return;
-        }
-
         $this->connection->execute(sprintf('CREATE %s INDEX IF NOT EXISTS %s ON %s (%s)', $unique, $this->quote($name), $this->quote($tableName), $cols));
     }
 
@@ -124,15 +118,12 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
         // Identifier-based adapter: SQLite drops by name; $fields is only
         // consumed by field-set adapters (Moodle xmldb). addIndex() stores the
         // fitted table-qualified name, so resolve the short name against this
-        // table first, then the names stored before names were fitted or
-        // qualified. SQLite index names are schema-wide: only an index that
-        // belongs to $tableName is dropped.
-        foreach (IndexName::dropCandidates($tableName, $indexName, IndexName::POSTGRESQL_MAX_BYTES) as $candidate) {
-            if ($this->indexBelongsTo($tableName, $candidate)) {
-                $this->connection->execute(sprintf('DROP INDEX IF EXISTS %s', $this->quote($candidate)));
+        // table. SQLite index names are schema-wide: only an index that belongs
+        // to $tableName is dropped.
+        $name = IndexName::toDrop($tableName, $indexName, IndexName::POSTGRESQL_MAX_BYTES);
 
-                return;
-            }
+        if ($this->indexBelongsTo($tableName, $name)) {
+            $this->connection->execute(sprintf('DROP INDEX IF EXISTS %s', $this->quote($name)));
         }
     }
 
@@ -182,21 +173,6 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
         } catch (Throwable) {
             return false;
         }
-    }
-
-    /**
-     * True when $tableName already has the index under its full qualified name
-     * and that name differs from the fitted one $fittedName.
-     */
-    private function hasLegacyFullName(string $tableName, string $indexName, string $fittedName): bool
-    {
-        $fullName = $tableName . '_' . $indexName;
-
-        if ($fullName === $fittedName) {
-            return false;
-        }
-
-        return $this->indexBelongsTo($tableName, $fullName);
     }
 
     private function indexBelongsTo(string $tableName, string $indexName): bool
@@ -254,65 +230,5 @@ final readonly class SqliteSchemaBuilderAdapter implements SchemaBuilderAdapterI
             'blob', 'binary' => 'BLOB',
             default => 'TEXT',
         };
-    }
-
-    /**
-     * Resolve index column names, tolerating both descriptor keys in use
-     * ('fields' and 'columns'). An index with no resolvable columns is a
-     * malformed descriptor: throw rather than emit a corrupt empty `()`.
-     *
-     * @param array<string, mixed> $index
-     *
-     * @return list<string>
-     *
-     * @throws MiddagPersistenceException when neither key yields columns
-     */
-    private function indexFields(array $index): array
-    {
-        $fields = $index['fields'] ?? $index['columns'] ?? [];
-        $fields = is_array($fields) ? array_values(array_map('strval', $fields)) : [];
-
-        if ($fields === []) {
-            throw new MiddagPersistenceException(sprintf(
-                'Index "%s" must declare at least one column (descriptor key "fields" or "columns").',
-                $index['name'] ?? '(unnamed)',
-            ));
-        }
-
-        return $fields;
-    }
-
-    /**
-     * Composite PRIMARY KEY columns from descriptor['keys'] (entries explicitly
-     * typed 'primary'). Returns [] when none — the caller then relies on the
-     * sequence column's inline PRIMARY KEY instead.
-     *
-     * Only an explicit `type => 'primary'` is treated as the primary key. Other
-     * entries — foreign keys, or keys with no `type` — are skipped, so a foreign
-     * key declared without a type is never mis-emitted as a PRIMARY KEY, and a
-     * mixed/ordered keys array still yields the real primary regardless of order.
-     *
-     * @param array<string, mixed> $descriptor
-     *
-     * @return list<string>
-     */
-    private function primaryKeyColumns(array $descriptor): array
-    {
-        foreach ($descriptor['keys'] ?? [] as $key) {
-            if (!is_array($key)) {
-                continue;
-            }
-            if (($key['type'] ?? null) !== 'primary') {
-                continue;
-            }
-            $fields = $key['fields'] ?? $key['columns'] ?? [];
-            $fields = is_array($fields) ? array_values(array_map('strval', $fields)) : [];
-
-            if ($fields !== []) {
-                return $fields;
-            }
-        }
-
-        return [];
     }
 }

@@ -105,8 +105,6 @@ A PATCH carries fixes only. A MINOR carries additive `@api` changes. A MAJOR car
 
 Only the MAJOR is shared across the libraries. A platform floor (the lowest PHP version or the lowest Symfony line) rises only in a MAJOR. Support for a new PHP version or a new Symfony LTS line is added in a MINOR.
 
-The next MAJOR (`3.0`) raises the Symfony floor to the next Symfony LTS line once it is released, and drops the PHP versions that no longer receive security support.
-
 ### Enum evolution
 
 Not every `@api` enum can grow in a MINOR. It depends on what code does with a value it does not know. This mirrors the policy of
@@ -130,7 +128,7 @@ These rules restate the normative [Versioning and compatibility](https://docs.mi
 
 ## Support
 
-Fixes go to the latest MINOR of the current MAJOR, as PATCH releases. When the next MAJOR ships, the last MINOR of the previous MAJOR receives critical and high severity security fixes only, from an `N.x` branch opened at the cut, for 6 months or until the end of life of the PHP or host version that motivated the new MAJOR, whichever comes first.
+Fixes go to the latest MINOR of the current MAJOR, as PATCH releases. What a previous MAJOR receives after the next one ships, and for how long, is in [Versioning and compatibility](https://docs.middag.dev/libraries/reference/versioning-and-compatibility).
 
 ## Releases and contributing
 
@@ -1498,6 +1496,12 @@ The constructors of the public listeners and of `FormValueResolver` are
   stop passing shared props in the configuration and register their shared
   props (identity and the like) as provider services of the component's
   container.
+  The `htmlBootstrap` closure takes three arguments, `$page`, `$json` and
+  `$request`: the JSON prepared for an HTML attribute is gone. The closure of
+  `InertiaFactory::setHtmlBootstrap()` takes the first two.
+- An index or a key of a schema descriptor names its columns in `fields` only.
+  With `columns` there, the schema adapters and `MigrationRunner` throw
+  `MiddagPersistenceException` before any table changes.
 - `InertiaRequestListener::__construct(RequestStack $requestStack, ?InertiaConfiguration $configuration = null, ?Closure $afterWrite = null, iterable $sharedProps = [])`:
   the new fourth argument takes the providers. `HttpKernelFactory::register()`
   passes the tagged iterator of `middag.inertia.shared_props`; a composition
@@ -2644,7 +2648,7 @@ section of the specification in its docblock:
 - Both closures of `InertiaConfiguration` receive the current request (the
   main request `InertiaRequestListener` serves) as their last argument:
   `urlGenerator(string $route, array $parameters, Request $request): string`
-  and `htmlBootstrap(array $page, string $json, string $attribute, Request $request): Response`.
+  and `htmlBootstrap(array $page, string $json, Request $request): Response`.
   No closure receives the container: a closure reads a service through its own
   `use` list. A closure written for the earlier signatures, without the
   request, keeps working, because PHP passes the extra argument to a closure

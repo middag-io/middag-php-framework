@@ -19,9 +19,8 @@ use Monolog\LogRecord;
 use Throwable;
 
 /**
- * Stable line format kept compatible with external log parsers
- * (datetime/origin/actor/level regex) so existing tooling keeps parsing
- * without changes.
+ * The line format of the library. It is stable, so a program can read it by its
+ * date, origin, actor and level.
  *
  * Shape: `[datetime] [origin] [actor] LEVEL: message {context-json}`
  *

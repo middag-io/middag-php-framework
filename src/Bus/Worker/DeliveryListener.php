@@ -32,8 +32,8 @@ use Symfony\Component\Messenger\Stamp\DelayStamp;
  * - **On the way out,** a message with no {@see FirstDispatchStamp} gets one.
  *   A delay that the sender asked for is a wait by choice, so the time starts
  *   after it.
- * - **On the way in,** a message with none, from a version before the stamp,
- *   gets one: its time starts at this reading. The stamp stays in the envelope
+ * - **On the way in,** a message with none, such as one of the scheduler, which
+ *   nobody sends, gets one: its time starts at this reading. The stamp stays in the envelope
  *   that a retry sends again.
  * - **On a failure that is tried again,** a type that did not say what to do
  *   with a lost delivery ({@see Delivery}) is named in the log, once for each

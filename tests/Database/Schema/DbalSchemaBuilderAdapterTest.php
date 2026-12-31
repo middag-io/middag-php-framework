@@ -175,17 +175,15 @@ final class DbalSchemaBuilderAdapterTest extends TestCase
         self::assertSame($expected, $upgraded);
     }
 
-    public function testDropIndexStillDropsAnIndexThatCarriesTheShortName(): void
+    public function testDropIndexLeavesAnIndexWithAnotherName(): void
     {
-        // Indexes added by addIndex() before the name was table-qualified
-        // carry the short name; dropIndex() must still find them.
         $this->adapter->createTable($this->descriptor());
-        $this->connection->executeStatement('CREATE INDEX idx_legacy ON middag_widget (active)');
+        $this->connection->executeStatement('CREATE INDEX idx_by_hand ON middag_widget (active)');
 
-        $this->adapter->dropIndex('middag_widget', 'idx_legacy');
+        $this->adapter->dropIndex('middag_widget', 'idx_by_hand');
 
-        self::assertFalse(
-            $this->connection->createSchemaManager()->introspectTable('middag_widget')->hasIndex('idx_legacy'),
+        self::assertTrue(
+            $this->connection->createSchemaManager()->introspectTable('middag_widget')->hasIndex('idx_by_hand'),
         );
     }
 
@@ -223,25 +221,6 @@ final class DbalSchemaBuilderAdapterTest extends TestCase
         self::assertLessThanOrEqual(63, strlen($match[1]));
     }
 
-    public function testDropIndexDropsALongIndexStoredUnderALegacyName(): void
-    {
-        $table = 'middag_long_table_name_for_index_limit';
-        $index = 'idx_a_rather_long_descriptor_index_name';
-        $qualified = $table . '_' . $index;
-        $this->adapter->createTable($this->longDescriptor($table, []));
-        $schemaManager = $this->connection->createSchemaManager();
-
-        // The full name, as SQLite stored it before names were fitted.
-        $this->connection->executeStatement(sprintf('CREATE INDEX %s ON %s (status)', $qualified, $table));
-        $this->adapter->dropIndex($table, $index);
-        self::assertSame([], $this->secondaryIndexNames($schemaManager->introspectTable($table)->getIndexes()));
-
-        // The name clipped to 63 bytes, as PostgreSQL silently stored it.
-        $this->connection->executeStatement(sprintf('CREATE INDEX %s ON %s (status)', substr($qualified, 0, 63), $table));
-        $this->adapter->dropIndex($table, $index);
-        self::assertSame([], $this->secondaryIndexNames($schemaManager->introspectTable($table)->getIndexes()));
-    }
-
     public function testIndexExistsOnColumnsMatchesTheOrderedColumnSet(): void
     {
         $this->adapter->createTable($this->descriptor());
@@ -276,9 +255,8 @@ final class DbalSchemaBuilderAdapterTest extends TestCase
                 ['name' => 'id', 'type' => 'bigint', 'sequence' => true],
                 ['name' => 'label', 'type' => 'varchar', 'length' => 50],
             ],
-            // SQLite-style 'columns' key must work on the DBAL adapter too.
             'indexes' => [
-                ['name' => 'idx_widget2_label', 'columns' => ['label']],
+                ['name' => 'idx_widget2_label', 'fields' => ['label']],
             ],
         ]);
 
@@ -414,7 +392,7 @@ final class DbalSchemaBuilderAdapterTest extends TestCase
                 ['name' => 'slug', 'type' => 'varchar', 'length' => 40],
             ],
             'indexes' => [
-                ['name' => 'slug', 'columns' => ['slug'], 'unique' => true],
+                ['name' => 'slug', 'fields' => ['slug'], 'unique' => true],
             ],
         ]);
 

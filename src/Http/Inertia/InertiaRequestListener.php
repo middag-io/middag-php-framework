@@ -206,7 +206,7 @@ final class InertiaRequestListener
 
         if ($configuration->htmlBootstrap instanceof Closure) {
             $htmlBootstrap = $configuration->htmlBootstrap;
-            InertiaFactory::setHtmlBootstrap(static fn (array $page, string $json, string $attribute): Response => $htmlBootstrap($page, $json, $attribute, $request));
+            InertiaFactory::setHtmlBootstrap(static fn (array $page, string $json): Response => $htmlBootstrap($page, $json, $request));
         }
     }
 
