@@ -21,6 +21,10 @@ that already runs one has to look at.
 - **A form larger than `post_max_size` is a 413.** It was a 403 of the CSRF token, or an error in each field. JSON over that size is still read.
 - **The id of a request has 32 characters, and had 16.** Make room for it where you keep it. One of another length is still valid.
 - **`PasswordHasherInterface` is bound to `UnicodePasswordHasher`,** and `NativePasswordHasher` is no more a service. Every hash that is kept still opens. In the sign-in, call `rehash()` in the place of `needsRehash()` and `hash()`: see [Password hashing](API-STABILITY.md#password-hashing).
+- **`#[Lock]` of Symfony 8.2 on a route is refused when the routes load.** It did nothing: no request ever waited. Take the lock in a route middleware, or in the action.
+- **A `matches` condition that the server cannot read is refused when the field is built,** with the reason. It never matched. `[\s\S]` is read now, so a condition that has it starts to match.
+- **A required field that `disabledWhen()` turns off is not asked for by the server,** as on the screen.
+- **A `textarea` and a rich text arrive with `\n` in each line break,** and never `\r\n`. It counts as one character.
 - **An error tool gets the cause of a recurring command that fails by hand,** and no more the `HandlerFailedException` around it. A rule of the tool that names that class changes.
 - **`middag-io/moodle` 2.0.0-rc.39 and `middag-io/wordpress` 2.0.0-rc.27 are the lowest that run with this version.** Composer refuses an earlier one. Update them together.
 

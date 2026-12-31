@@ -16,6 +16,7 @@ use InvalidArgumentException;
 use Middag\Framework\Form\FormValidator;
 use Middag\Framework\Form\Renderer\InertiaFieldMapper;
 use Middag\Framework\Form\Schema\SchemaFields;
+use Middag\Framework\Form\Validation\PatternCompiler;
 use Middag\Ui\Condition\Condition;
 use Middag\Ui\Form\Contract\FieldInterface;
 use Middag\Ui\Form\FieldConstraints;
@@ -163,8 +164,8 @@ abstract class AbstractField implements FieldInterface
      * For {@see ConditionOperator::Matches}, `$value` is a regular expression
      * pattern in the subset that ECMAScript without flags and PCRE share,
      * without delimiters or flags (`'^[a-z]+$'`, not `'/^[a-z]+$/i'`); PCRE-only
-     * syntax never matches (see API-STABILITY.md). The same rule applies to
-     * every `*When()` method.
+     * syntax is refused here, with the reason (see API-STABILITY.md). The same rule
+     * applies to every `*When()` method.
      * Truthy/falsy follow the PHP boolean cast (falsy: null, false, 0, '0', ''
      * and []); empty is a missing key, null, '' or [].
      *
@@ -176,7 +177,7 @@ abstract class AbstractField implements FieldInterface
      */
     public function visibleWhen(string $field, ConditionOperator $op, mixed $value): static
     {
-        $this->conditions[] = new Condition($field, $op, $value, Condition::KIND_VISIBLE_WHEN);
+        $this->conditions[] = self::condition($field, $op, $value, Condition::KIND_VISIBLE_WHEN);
 
         return $this;
     }
@@ -190,7 +191,7 @@ abstract class AbstractField implements FieldInterface
      */
     public function hiddenWhen(string $field, ConditionOperator $op, mixed $value): static
     {
-        $this->conditions[] = new Condition($field, $op, $value, Condition::KIND_HIDDEN_WHEN);
+        $this->conditions[] = self::condition($field, $op, $value, Condition::KIND_HIDDEN_WHEN);
 
         return $this;
     }
@@ -205,7 +206,7 @@ abstract class AbstractField implements FieldInterface
      */
     public function requiredWhen(string $field, ConditionOperator $op, mixed $value): static
     {
-        $this->conditions[] = new Condition($field, $op, $value, Condition::KIND_REQUIRED_WHEN);
+        $this->conditions[] = self::condition($field, $op, $value, Condition::KIND_REQUIRED_WHEN);
 
         return $this;
     }
@@ -213,12 +214,14 @@ abstract class AbstractField implements FieldInterface
     /**
      * Disable this field while `$field`'s value `$op`-compares to `$value`.
      *
-     * Appends a {@see Condition::KIND_DISABLED_WHEN} condition. Client-only: NOT
-     * enforced server-side by {@see FormValidator}.
+     * Appends a {@see Condition::KIND_DISABLED_WHEN} condition. Nobody can fill the
+     * field then, so {@see FormValidator} does not require it, as the screen does not.
+     * A value that is sent for it still arrives, and is checked: to leave it out, use
+     * {@see self::hiddenWhen()}.
      */
     public function disabledWhen(string $field, ConditionOperator $op, mixed $value): static
     {
-        $this->conditions[] = new Condition($field, $op, $value, Condition::KIND_DISABLED_WHEN);
+        $this->conditions[] = self::condition($field, $op, $value, Condition::KIND_DISABLED_WHEN);
 
         return $this;
     }
@@ -311,5 +314,17 @@ abstract class AbstractField implements FieldInterface
         if (in_array($name, SchemaFields::RESERVED_NAMES, true)) {
             throw new InvalidArgumentException(sprintf("Field name '%s' is reserved by the framework", $name));
         }
+    }
+
+    /**
+     * @throws InvalidArgumentException when the server cannot read the pattern of a `matches`: it would never match, in silence
+     */
+    private static function condition(string $field, ConditionOperator $op, mixed $value, string $kind): Condition
+    {
+        if ($op === ConditionOperator::Matches) {
+            PatternCompiler::compileCondition($value);
+        }
+
+        return new Condition($field, $op, $value, $kind);
     }
 }

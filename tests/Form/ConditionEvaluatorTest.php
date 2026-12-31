@@ -12,7 +12,9 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Form;
 
+use InvalidArgumentException;
 use Middag\Framework\Form\ConditionEvaluator;
+use Middag\Framework\Form\FieldFactory;
 use Middag\Ui\Condition\Condition;
 use Middag\Ui\Shared\Enum\ConditionOperator;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -436,9 +438,73 @@ final class ConditionEvaluatorTest extends TestCase
 
         yield 'possessive' => ['^a++$', 'aa'];
 
-        yield '\S in a class' => ['[\S]', 'a'];
-
         yield 'legacy octal' => ['\01', "\1"];
+    }
+
+    /**
+     * What `new RegExp(pattern).test(value)` says, run in Node 24. `\S` inside a class
+     * was refused, so a condition with `[\s\S]` never held on the server.
+     */
+    #[Test]
+    public function aSetThatIsNotASpaceIsReadInsideAClassAsTheScreenDoes(): void
+    {
+        $values = ['a', 'ab', ' ', "\n", "a\nb", 'a b', "\u{A0}", "\u{FEFF}", "\u{85}", '-', '/', '[', '', " \t", "\r\n", "\u{E9}"];
+        $holds = [
+            '^[\s\S]+$' => ['a', 'ab', ' ', "\n", "a\nb", 'a b', "\u{A0}", "\u{FEFF}", "\u{85}", '-', '/', '[', " \t", "\r\n", "\u{E9}"],
+            '^[\S]+$' => ['a', 'ab', "\u{85}", '-', '/', '[', "\u{E9}"],
+            '^[^\S]+$' => [' ', "\n", "\u{A0}", "\u{FEFF}", " \t", "\r\n"],
+            '^[a\S]$' => ['a', "\u{85}", '-', '/', '[', "\u{E9}"],
+            '^[\S\n]+$' => ['a', 'ab', "\n", "a\nb", "\u{85}", '-', '/', '[', "\u{E9}"],
+            '^[^\S\n]+$' => [' ', "\u{A0}", "\u{FEFF}", " \t"],
+            '^[^a\S]$' => [' ', "\n", "\u{A0}", "\u{FEFF}"],
+            '[\S-]' => ['a', 'ab', "a\nb", 'a b', "\u{85}", '-', '/', '[', "\u{E9}"],
+            '^[-\S]$' => ['a', "\u{85}", '-', '/', '[', "\u{E9}"],
+            '^[\s\S]{3}$' => ["a\nb", 'a b'],
+            '^[\d\S]$' => ['a', "\u{85}", '-', '/', '[', "\u{E9}"],
+            '^[\S/[]$' => ['a', "\u{85}", '-', '/', '[', "\u{E9}"],
+        ];
+
+        foreach ($holds as $pattern => $matched) {
+            foreach ($values as $value) {
+                self::assertSame(in_array($value, $matched, true), $this->eval(ConditionOperator::Matches, 'f', $pattern, ['f' => $value]), $pattern . ' on ' . json_encode($value));
+            }
+        }
+    }
+
+    /**
+     * It would never hold on the server, in silence, and it may hold on the screen.
+     */
+    #[Test]
+    #[DataProvider('refusedWhenBuilt')]
+    public function aPatternThatTheServerCannotReadIsRefusedWhenTheFieldIsBuilt(mixed $pattern, string $why): void
+    {
+        foreach (['visibleWhen', 'hiddenWhen', 'requiredWhen', 'disabledWhen'] as $when) {
+            $said = '';
+
+            try {
+                FieldFactory::text('f')->{$when}('g', ConditionOperator::Matches, $pattern);
+            } catch (InvalidArgumentException $exception) {
+                $said = $exception->getMessage();
+            }
+
+            self::assertStringContainsString($why, $said, $when);
+        }
+    }
+
+    /** @return iterable<string, array{mixed, string}> */
+    public static function refusedWhenBuilt(): iterable
+    {
+        yield 'a flag of PCRE' => ['(?i)a', 'the group syntax "(?i"'];
+
+        yield 'a set at the end of a range' => ['[a-\Sz]', 'the escape "\S" beside a "-"'];
+
+        yield 'a set at the start of a range' => ['[\S-z]', 'the escape "\S" beside a "-"'];
+
+        yield 'a class that does not close' => ['[\S', 'the unclosed character class'];
+
+        yield 'a group that does not close' => ['(', 'is not a valid regular expression'];
+
+        yield 'no pattern' => [123, 'int was given'];
     }
 
     #[Test]

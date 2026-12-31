@@ -107,7 +107,6 @@ final class EcmaScriptPattern
     {
         $out = '';
         $length = strlen($pattern);
-        $inClass = false;
         $groups = $unicode ? self::captureGroups($pattern) : null;
 
         // What the last token was (Unicode mode only): decides whether a quantifier may follow.
@@ -121,24 +120,10 @@ final class EcmaScriptPattern
 
             if ($char === '\\') {
                 $kind = in_array(substr($pattern, $i + 1, 1), ['b', 'B'], true) ? 'assert' : 'atom';
-                $escape = self::translateEscape($pattern, $i, $inClass, $unicode, $groups);
+                $escape = self::translateEscape($pattern, $i, false, $unicode, $groups);
 
                 $out .= $escape;
                 $previous = $kind;
-
-                continue;
-            }
-
-            if ($inClass) {
-                if ($char === ']') {
-                    $inClass = false;
-                    $out .= ']';
-                } elseif ($char === '[' || $char === '/') {
-                    // "[" is literal in an ECMAScript class; in PCRE it may open a POSIX class.
-                    $out .= '\\' . $char;
-                } else {
-                    $out .= $char;
-                }
 
                 continue;
             }
@@ -158,13 +143,7 @@ final class EcmaScriptPattern
 
                         $out .= $class;
                     } else {
-                        $inClass = true;
-                        $out .= '[';
-
-                        if (substr($pattern, $i + 1, 1) === '^') {
-                            $out .= '^';
-                            ++$i;
-                        }
+                        $out .= self::translateClass($pattern, $i);
                     }
 
                     break;
@@ -299,10 +278,6 @@ final class EcmaScriptPattern
                     $previous = 'atom';
                     $out .= $char;
             }
-        }
-
-        if ($inClass) {
-            throw new PatternRefusal('the unclosed character class "["');
         }
 
         if ($unicode && $open !== []) {
@@ -610,6 +585,64 @@ final class EcmaScriptPattern
 
         $i = $j;
 
+        return self::joinClass($items, $complements, $negatedClass);
+    }
+
+    /**
+     * Translate the class that starts at `$i` (the "["), with no flag, advancing `$i`
+     * to its "]". As in ECMAScript, a "[" inside it is a character.
+     *
+     * @throws PatternRefusal
+     */
+    private static function translateClass(string $pattern, int &$i): string
+    {
+        $length = strlen($pattern);
+        $j = $i + 1;
+        $negated = substr($pattern, $j, 1) === '^';
+        $first = $negated ? ++$j : $j;
+        $items = '';
+        $complements = [];
+
+        for (; $j < $length && $pattern[$j] !== ']'; ++$j) {
+            if (substr($pattern, $j, 2) === '\S') {
+                // Taken out of the class, it would make a range of what was around it.
+                $after = substr($pattern, $j + 2, 2);
+
+                if (($after !== '' && $after[0] === '-' && $after !== '-]') || ($pattern[$j - 1] === '-' && $j - 1 > $first)) {
+                    throw new PatternRefusal('the escape "\S" beside a "-" in a character class');
+                }
+
+                $complements[] = self::JS_WHITESPACE;
+                ++$j;
+
+                continue;
+            }
+
+            $items .= match ($pattern[$j]) {
+                '\\' => self::translateEscape($pattern, $j, true, false),
+                // In PCRE it may open a POSIX class.
+                '[', '/' => '\\' . $pattern[$j],
+                default => $pattern[$j],
+            };
+        }
+
+        if ($j >= $length) {
+            throw new PatternRefusal('the unclosed character class "["');
+        }
+
+        $i = $j;
+
+        return self::joinClass($items, $complements, $negated);
+    }
+
+    /**
+     * A class of PCRE has no place for the complement of a set, such as `\S`, so the
+     * two are joined as alternatives.
+     *
+     * @param list<string> $complements the body of each class that is negated
+     */
+    private static function joinClass(string $items, array $complements, bool $negatedClass): string
+    {
         if ($complements === []) {
             return '[' . ($negatedClass ? '^' : '') . $items . ']';
         }
