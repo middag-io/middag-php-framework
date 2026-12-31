@@ -1,5 +1,53 @@
 # Changelog
 
+## [2.0.0-rc.49](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.48...v2.0.0-rc.49) (2026-12-31)
+
+
+### Features
+
+* **bus:** read no stamp from before it said who acts ([8a15963](https://github.com/middag-io/middag-php-framework/commit/8a159634f5f5632aa4a883cc14a629e5205e3e64))
+* **config:** the value of an entity wins over a general one of any source ([1b8bc16](https://github.com/middag-io/middag-php-framework/commit/1b8bc164c6699ad25a1aae0cb7b166250946c945))
+* **config:** the value of an entity wins over a general one of any source ([468f41d](https://github.com/middag-io/middag-php-framework/commit/468f41d696daefb9d9cd24c1cfb89cae37c3c1ee))
+* **console:** a failure is not repeated with nobody to answer, and is reported in one form ([7188da4](https://github.com/middag-io/middag-php-framework/commit/7188da4d8478b197417f7d732441cf1b7ff4199b))
+* **console:** messenger:failed:retry repeats nothing without --force when nobody can answer ([16a1515](https://github.com/middag-io/middag-php-framework/commit/16a1515cad77524517ae56311c88de5f5ea58bb9))
+* **form:** the server gives the answer of the screen to a pattern, to a field that is turned off and to a line break ([58a9ec6](https://github.com/middag-io/middag-php-framework/commit/58a9ec6872566acc158ab97bae4aeb4ba70befb5))
+* **form:** the server gives the answer of the screen, and the Lock attribute is refused ([065140a](https://github.com/middag-io/middag-php-framework/commit/065140a4a58392e49c50d543011bb7b91aaf2024))
+* **http:** answer 413 to a form that PHP refused, and 415 to another format in every reader ([6ea9032](https://github.com/middag-io/middag-php-framework/commit/6ea903233207dca941c2a92a10547cba21a722af))
+* **http:** the status says why a body was refused, and the id of a request has 32 digits ([fbdfcbf](https://github.com/middag-io/middag-php-framework/commit/fbdfcbf66027d9f262976c9c1dc54aca8c742aa9))
+* **inertia:** give htmlBootstrap the page, its JSON and the request ([a013e41](https://github.com/middag-io/middag-php-framework/commit/a013e410f0b75db83f9c21b5eeff1ee89ebb2239))
+* **observability:** the id of a request has 32 hexadecimal digits ([4538dea](https://github.com/middag-io/middag-php-framework/commit/4538dea1dbadbce890e854f47bc5f8308aa128c5))
+* **routing:** refuse the Lock attribute of Symfony 8.2, which did nothing ([4691892](https://github.com/middag-io/middag-php-framework/commit/4691892bf3f239374368a3b262c189b67a928728))
+* **schema:** dropIndex needs the columns, and an index that does not exist is not an error in every adapter ([b434fe3](https://github.com/middag-io/middag-php-framework/commit/b434fe3cbcd9e7fa3da4ae9698def8c413658836))
+* **schema:** dropIndex refuses the name of one index with the columns of another ([fd799b7](https://github.com/middag-io/middag-php-framework/commit/fd799b7554dc88560ab47331b1f61d2936379d32))
+* **schema:** name the columns of an index and of a key in fields only ([de9cc16](https://github.com/middag-io/middag-php-framework/commit/de9cc1623ab4eb03c5095a10e8d34012da8ae793))
+* **security:** the same password typed in two keyboards opens ([d380bdb](https://github.com/middag-io/middag-php-framework/commit/d380bdbe1ca879567cf124f275ec1784a0575196))
+* **security:** the same password typed in two keyboards opens, by Unicode NFC ([d177a4d](https://github.com/middag-io/middag-php-framework/commit/d177a4d9d858611930e325aae20c8a5483c59bab))
+* take away the old designs before 2.0.0 ([f1d7ebe](https://github.com/middag-io/middag-php-framework/commit/f1d7ebe657fef65cf5034a04ee9b9391d5e6a015))
+
+
+### Bug Fixes
+
+* **database:** refuse to drop a PostgreSQL index with an expression that was not said ([78a9609](https://github.com/middag-io/middag-php-framework/commit/78a96097726375ee19b7f59ab9525c29abe1d6ae))
+* **deps:** refuse the old adapters, and not an adapter read as 1.0.0 ([0c01b0f](https://github.com/middag-io/middag-php-framework/commit/0c01b0f3e6c6fd88ae00556ed6baa6e33cce14c0))
+* **form:** read a caret after a set in a class as a character ([8a02b9b](https://github.com/middag-io/middag-php-framework/commit/8a02b9b8c40946f7f22bb1205b87b5a0be918d35))
+* **mail:** say that the server left, and not that it answered 0 ([e9b4e94](https://github.com/middag-io/middag-php-framework/commit/e9b4e942f4a2c059742a2cc67152465d6f03bc09))
+* **mail:** say that the server left, and not that it answered 0 ([813e67f](https://github.com/middag-io/middag-php-framework/commit/813e67f5e580ce7dafb37c9ab8a38dad2631bedd))
+* **observability:** report the cause of a recurring command that fails by hand ([e8b3031](https://github.com/middag-io/middag-php-framework/commit/e8b303158b8325391393540a8ce1e4b9e2b9da60))
+
+
+### Documentation
+
+* **schema:** say which index dropIndex does not check ([8c7b101](https://github.com/middag-io/middag-php-framework/commit/8c7b101081a002eef1af614ca2053bfb1ced3774))
+* **stability:** do not call the list of breaks full ([72a0606](https://github.com/middag-io/middag-php-framework/commit/72a0606a41f3cd43db1b88f39fffb79ad5beaa4f))
+* **stability:** say which types are public before 2.0.0 ([10e4558](https://github.com/middag-io/middag-php-framework/commit/10e4558fd1ccd4d7468e3eeea321b63c39964a4b))
+* **stability:** say which types are public before 2.0.0 ([6095029](https://github.com/middag-io/middag-php-framework/commit/609502976a0fd6055c8edf87069cea9d93efd7dc))
+* **upgrading:** an index with an expression is refused in every database ([2d00a92](https://github.com/middag-io/middag-php-framework/commit/2d00a9248ec89837b8a9adf63929a3387ee98bb0))
+* **upgrading:** name four breaks that had no line, and say that the list is not complete ([290488a](https://github.com/middag-io/middag-php-framework/commit/290488abe4c12b8ee06e92377be967d037ed8c7e))
+* **upgrading:** name the settings that change over a blank variable too ([9afcf69](https://github.com/middag-io/middag-php-framework/commit/9afcf6948ba1de6fd67a18d978e349f4522a5e51))
+* **upgrading:** one line for each break, and no notes from 1.x ([43510a9](https://github.com/middag-io/middag-php-framework/commit/43510a92c55a843fd6735d6defbc5c1bdb51058e))
+* **upgrading:** say that an old message in the queue is not read ([95b6283](https://github.com/middag-io/middag-php-framework/commit/95b62837c708838e799c9283f210f3856986c983))
+* **upgrading:** say what breaks in rc.49 and from 1.x ([9f3839e](https://github.com/middag-io/middag-php-framework/commit/9f3839e325d6782cef8aa40fdeef7f5ac0576f6b))
+
 ## [2.0.0-rc.48](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.47...v2.0.0-rc.48) (2026-12-30)
 
 
