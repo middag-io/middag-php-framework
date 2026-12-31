@@ -26,8 +26,8 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * `kernel.request`, before the access gate asks for the token, and after the
  * router (32), so a route that does not exist is still a 404.
  *
- * Only a form is refused by PHP. A body of JSON over the same limit arrives whole,
- * and is read as any other.
+ * Only a form is refused by PHP. A body of JSON over the same limit arrives whole, and
+ * is read as any other (measured in PHP 8.4.29, and proven by a test in each version).
  *
  * @internal
  */
