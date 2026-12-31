@@ -39,6 +39,9 @@ final class TransactionGuard
     /** What is said when the database ended the transaction by itself. */
     public const string ENDED = 'The database ended the transaction before its commit, so part or all of it may have been saved. Look before you do it again.';
 
+    /** What is said when the commit failed, and nobody refused it. */
+    public const string NO_ANSWER = 'SQL commit failed, and the data may have been saved. Look before you do it again';
+
     /** White space and comments, except the ones with `!`, which MySQL and MariaDB run. */
     private const string GAP = '(?>\s|/\*(?!M?!).*?\*/|--[^\n]*\n|\#[^\n]*\n)';
 
@@ -201,7 +204,7 @@ final class TransactionGuard
      */
     public function commitFailure(?PDOException $cause): string
     {
-        return $this->refusedTheCommit($cause) ? 'SQL commit failed' : 'SQL commit failed, and the data may have been saved. Look before you do it again';
+        return $this->refusedTheCommit($cause) ? 'SQL commit failed' : self::NO_ANSWER;
     }
 
     /**

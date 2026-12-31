@@ -493,6 +493,33 @@ final class TransactionFailureTest extends TestCase
         self::assertFalse($queue->isInside());
     }
 
+    /**
+     * Something of the application around the connection fails after the commit.
+     */
+    #[Test]
+    public function aCommitThatFailsByAnythingElseIsNotTakenForARefusal(): void
+    {
+        $own = new DomainException('Of a middleware.');
+        $dbal = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], (new Configuration())->setMiddlewares([new CommitWithNoAnswer($own)]));
+        $log = new ArrayLogger();
+        $queue = new AfterCommitQueue($log);
+        $adapter = new DbalTransactionConnectionAdapter($dbal, $queue, $log);
+        $this->fill($adapter);
+        $cleared = false;
+
+        $thrown = $this->failureOf($adapter, static function (ConnectionAdapterInterface $c) use ($queue, &$cleared): void {
+            $c->execute('UPDATE t SET v = 1 WHERE id = 1');
+            $queue->addFirst(static function () use (&$cleared): void {
+                $cleared = true;
+            });
+        });
+
+        self::assertSame($own, $thrown);
+        self::assertSame([1, 0], $this->values($adapter));
+        self::assertTrue($cleared);
+        self::assertSame(['SQL commit failed, and the data may have been saved. Look before you do it again.'], $log->messages('error'));
+    }
+
     #[Test]
     public function aCommitWithNoAnswerSaysItOverPdoToo(): void
     {

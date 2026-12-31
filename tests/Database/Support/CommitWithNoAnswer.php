@@ -18,6 +18,7 @@ use Doctrine\DBAL\Driver\Middleware\AbstractDriverMiddleware;
 use Doctrine\DBAL\Driver\PDO\Connection;
 use PDO;
 use PDOException;
+use Throwable;
 
 /**
  * A database that does the commit, and whose connection falls before it answers. As
@@ -25,14 +26,29 @@ use PDOException;
  *
  * @internal
  */
-final class CommitWithNoAnswer implements Middleware
+final readonly class CommitWithNoAnswer implements Middleware
 {
+    /**
+     * @param null|Throwable $failure what falls after the commit, when it is not the connection
+     */
+    public function __construct(private ?Throwable $failure = null) {}
+
     public function wrap(Driver $driver): Driver
     {
-        return new class($driver) extends AbstractDriverMiddleware {
+        return new class($driver, $this->failure) extends AbstractDriverMiddleware {
+            public function __construct(Driver $driver, private readonly ?Throwable $failure)
+            {
+                parent::__construct($driver);
+            }
+
             public function connect(array $params): Connection
             {
-                return new Connection(new class('sqlite::memory:') extends PDO {
+                return new Connection(new class($this->failure) extends PDO {
+                    public function __construct(private readonly ?Throwable $failure)
+                    {
+                        parent::__construct('sqlite::memory:');
+                    }
+
                     public function getAttribute(int $attribute): mixed
                     {
                         return $attribute === PDO::ATTR_DRIVER_NAME ? 'mysql' : parent::getAttribute($attribute);
@@ -46,7 +62,7 @@ final class CommitWithNoAnswer implements Middleware
                         $lost = new PDOException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away');
                         $lost->errorInfo = ['HY000', 2006, 'MySQL server has gone away'];
 
-                        throw $lost;
+                        throw $this->failure ?? $lost;
                     }
                 });
             }

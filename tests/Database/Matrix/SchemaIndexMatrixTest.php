@@ -89,7 +89,7 @@ final class SchemaIndexMatrixTest extends SchemaIndexConformanceTestCase
         $adapter = $this->createAdapter();
         $table = 'mfw_kit_' . bin2hex(random_bytes(6));
         $index = 'by_' . $table;
-        $adapter->createTable(['name' => $table, 'columns' => [['name' => 'id', 'type' => 'int', 'notnull' => true], ['name' => 'a', 'type' => 'int'], ['name' => 'b', 'type' => 'int']], 'keys' => [['type' => 'primary', 'fields' => ['id']]]]);
+        $adapter->createTable(['name' => $table, 'columns' => [['name' => 'id', 'type' => 'int', 'notnull' => true], ['name' => 'a', 'type' => 'int'], ['name' => 'b', 'type' => 'int'], ['name' => 'Big', 'type' => 'int']], 'keys' => [['type' => 'primary', 'fields' => ['id']]]]);
         $message = '';
 
         try {
@@ -98,6 +98,10 @@ final class SchemaIndexMatrixTest extends SchemaIndexConformanceTestCase
             if (MatrixConnection::driver() === 'pgsql') {
                 $adapter->dropIndex($table, 'primary', ['id']);
                 $adapter->dropIndex($table, $index, ['b', 'a']);
+
+                // The case of a name counts there, so `big` is another column.
+                MatrixConnection::pdo()->exec("CREATE INDEX {$index}_big ON {$table} (\"Big\")");
+                $adapter->dropIndex($table, $index . '_big', ['big']);
             }
 
             try {

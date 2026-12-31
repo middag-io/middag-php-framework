@@ -271,6 +271,8 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
             $result = $this->afterCommit->during($work, $this);
             $this->guard->assertCanCommit();
             $this->assertLevel(1);
+            // Whatever it throws, unless the database is known to have refused it.
+            $unknown = true;
             $this->commit($unknown);
 
             return $result;
@@ -278,9 +280,9 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
             $ended = $this->guard->hasEnded();
             $unknown = $unknown || $ended;
 
-            // Whoever called receives the exception of the application, which does not say it.
-            if ($ended && !$throwable instanceof MiddagPersistenceException) {
-                $this->logger->error(TransactionGuard::ENDED, ['exception' => $throwable]);
+            // Whoever called receives an exception that is not of the library, and does not say it.
+            if ($unknown && !$throwable instanceof MiddagPersistenceException) {
+                $this->logger->error($ended ? TransactionGuard::ENDED : TransactionGuard::NO_ANSWER . '.', ['exception' => $throwable]);
             }
 
             try {
@@ -306,7 +308,7 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
     }
 
     /**
-     * @param bool $unknown whether the commit failed and may have been done
+     * @param bool $unknown false when the commit was refused, so that nothing was saved
      */
     private function commit(bool &$unknown): void
     {
