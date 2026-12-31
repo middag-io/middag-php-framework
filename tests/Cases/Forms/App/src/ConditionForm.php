@@ -13,15 +13,14 @@ declare(strict_types=1);
 namespace Middag\Framework\Tests\Cases\Forms\App\src;
 
 use Middag\Framework\Form\AbstractForm;
-use Middag\Framework\Form\FieldFactory;
 
 /** One field that a condition shows, and the field that the condition reads. */
 final class ConditionForm extends AbstractForm
 {
     public function schema(): array
     {
-        $condition = World::$condition;
-
-        return [World::$read, FieldFactory::text('shown')->label('Shown')->visibleWhen($condition->field, $condition->operator, $condition->value)];
+        // The condition is given ready: `visibleWhen()` refuses a pattern that cannot be
+        // read, and the case asks what a condition with one answers.
+        return [World::$read, new ConditionedField('shown', World::$condition)];
     }
 }
