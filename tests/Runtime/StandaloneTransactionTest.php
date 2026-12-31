@@ -81,10 +81,10 @@ final class StandaloneTransactionTest extends TestCase
             debug: true,
             accessDefault: AccessDefault::Public,
             environment: 'test',
+            logger: $this->log,
             transports: ['async' => 'doctrine://default', 'failed' => 'doctrine://default?queue_name=failed'],
             failureTransport: 'failed',
             databaseUrl: 'pdo-sqlite:///:memory:',
-            logger: $this->log,
         );
 
         $services = $app->container()->get(TestServiceContainerPass::ID);
