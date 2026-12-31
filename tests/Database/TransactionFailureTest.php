@@ -470,11 +470,64 @@ final class TransactionFailureTest extends TestCase
         $this->failureOf($adapter, static function (ConnectionAdapterInterface $c) use ($queue, $dbal, &$steps): void {
             $c->execute('INSERT INTO child (id, t_id) VALUES (1, 99)');
             $queue->addFirst(static function () use ($dbal, &$steps): void {
-                $steps[] = $dbal->isTransactionActive();
+                $pdo = $dbal->getNativeConnection();
+                // DBAL leaves the transaction when its commit fails, and SQLite does not.
+                $steps[] = $dbal->isTransactionActive() || ($pdo instanceof PDO && $pdo->inTransaction());
             });
         });
 
         self::assertSame([false], $steps);
+    }
+
+    #[Test]
+    public function aCommitWithNoAnswerSaysItOverPdoToo(): void
+    {
+        $pdo = new class('sqlite::memory:') extends PDO {
+            public function commit(): bool
+            {
+                parent::commit();
+
+                $lost = new PDOException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away');
+                $lost->errorInfo = ['HY000', 2006, 'MySQL server has gone away'];
+
+                throw $lost;
+            }
+        };
+        $adapter = new PdoConnectionAdapter($pdo);
+        $this->fill($adapter);
+
+        $thrown = $this->failureOf($adapter, static fn (ConnectionAdapterInterface $c): int => $c->execute('UPDATE t SET v = 1 WHERE id = 1'));
+
+        self::assertSame('SQL commit failed, and the data may have been saved. Look before you do it again.', $thrown->getMessage());
+        self::assertSame([1, 0], $this->values($adapter));
+    }
+
+    /**
+     * Somebody still reads, so SQLite refuses the commit with a general state, and the
+     * transaction stays open.
+     */
+    #[Test]
+    public function aCommitThatFindsSqliteBusySaysThatNothingWasSaved(): void
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'mfw-busy-');
+
+        try {
+            $adapter = new PdoConnectionAdapter(new PDO('sqlite:' . $file, options: [PDO::ATTR_TIMEOUT => 0]));
+            $this->fill($adapter);
+            $reading = (new PDO('sqlite:' . $file))->query('SELECT * FROM t');
+            self::assertNotFalse($reading);
+            $reading->fetch();
+
+            $thrown = $this->failureOf($adapter, static fn (ConnectionAdapterInterface $c): int => $c->execute('UPDATE t SET v = 1 WHERE id = 1'));
+            $reading->closeCursor();
+
+            self::assertSame('SQL commit failed.', $thrown->getMessage());
+            self::assertInstanceOf(PDOException::class, $thrown->getPrevious());
+            self::assertSame('HY000', $thrown->getPrevious()->errorInfo[0] ?? null);
+            self::assertSame([0, 0], $this->values($adapter));
+        } finally {
+            unlink($file);
+        }
     }
 
     #[Test]
