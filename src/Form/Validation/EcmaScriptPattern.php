@@ -620,8 +620,9 @@ final class EcmaScriptPattern
 
             $items .= match ($pattern[$j]) {
                 '\\' => self::translateEscape($pattern, $j, true, false),
-                // In PCRE it may open a POSIX class.
-                '[', '/' => '\\' . $pattern[$j],
+                // In PCRE a "[" may open a POSIX class, and a "^" that comes first, when
+                // what was before it left the class, would negate it.
+                '[', '/', '^' => '\\' . $pattern[$j],
                 default => $pattern[$j],
             };
         }
