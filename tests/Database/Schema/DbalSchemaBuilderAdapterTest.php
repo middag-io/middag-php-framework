@@ -81,7 +81,7 @@ final class DbalSchemaBuilderAdapterTest extends TestCase
         $this->adapter->addIndex('middag_widget', ['name' => 'idx_widget_active', 'fields' => ['active']]);
         self::assertTrue($schemaManager->introspectTable('middag_widget')->hasIndex('middag_widget_idx_widget_active'));
 
-        $this->adapter->dropIndex('middag_widget', 'idx_widget_active');
+        $this->adapter->dropIndex('middag_widget', 'idx_widget_active', ['active']);
         self::assertFalse($schemaManager->introspectTable('middag_widget')->hasIndex('middag_widget_idx_widget_active'));
     }
 
@@ -180,7 +180,7 @@ final class DbalSchemaBuilderAdapterTest extends TestCase
         $this->adapter->createTable($this->descriptor());
         $this->connection->executeStatement('CREATE INDEX idx_by_hand ON middag_widget (active)');
 
-        $this->adapter->dropIndex('middag_widget', 'idx_by_hand');
+        $this->adapter->dropIndex('middag_widget', 'idx_by_hand', ['active']);
 
         self::assertTrue(
             $this->connection->createSchemaManager()->introspectTable('middag_widget')->hasIndex('idx_by_hand'),
@@ -198,7 +198,7 @@ final class DbalSchemaBuilderAdapterTest extends TestCase
         $schemaManager = $this->connection->createSchemaManager();
         self::assertSame([$fitted], $this->secondaryIndexNames($schemaManager->introspectTable($table)->getIndexes()));
 
-        $this->adapter->dropIndex($table, $index);
+        $this->adapter->dropIndex($table, $index, ['status']);
         self::assertSame([], $this->secondaryIndexNames($schemaManager->introspectTable($table)->getIndexes()));
 
         $this->adapter->addIndex($table, ['name' => $index, 'fields' => ['status']]);
@@ -376,7 +376,7 @@ final class DbalSchemaBuilderAdapterTest extends TestCase
         $this->adapter->createTable($this->descriptor());
 
         // No such index → early return, no exception.
-        $this->adapter->dropIndex('middag_widget', 'idx_missing');
+        $this->adapter->dropIndex('middag_widget', 'idx_missing', ['active']);
 
         self::assertTrue(
             $this->connection->createSchemaManager()->introspectTable('middag_widget')->hasIndex('middag_widget_idx_widget_title'),

@@ -106,7 +106,7 @@ final class QuotedSchemaMatrixTest extends TestCase
         $this->rows()->insert(['createdAt' => 1, 'updatedAt' => 4]);
         self::assertSame(4, (int) $this->rows()->where('updatedAt', 4)->value('updatedAt'));
 
-        $this->ddl->dropIndex(self::TABLE, 'idx_updated');
+        $this->ddl->dropIndex(self::TABLE, 'idx_updated', ['updatedAt']);
         self::assertFalse($this->ddl->indexExistsOnColumns(self::TABLE, ['updatedAt']));
 
         $this->ddl->dropColumn(self::TABLE, 'updatedAt');
@@ -185,7 +185,7 @@ final class QuotedSchemaMatrixTest extends TestCase
             $adapter->addIndex($table, ['name' => 'idx_select', 'fields' => ['select'], 'unique' => true]);
             self::assertTrue($adapter->columnExists($table, 'select'));
 
-            $adapter->dropIndex($table, 'idx_select');
+            $adapter->dropIndex($table, 'idx_select', ['select']);
             $adapter->dropColumn($table, 'select');
             self::assertFalse($adapter->columnExists($table, 'select'));
         } finally {

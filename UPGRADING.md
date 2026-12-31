@@ -12,6 +12,7 @@ that already runs one has to look at.
 ### To 2.0.0-rc.49
 
 - **`columns` is refused in an index and in a key of a schema descriptor.** Write `fields`. The error names the table, and comes before any table changes.
+- **`dropIndex()` always needs the columns of the index,** as its third argument. An index that does not exist is still not an error, and with MySQL a failure of the database now is one. In an adapter, extend `SchemaIndexConformanceTestCase`.
 - **`htmlBootstrap` receives the page, its JSON and the request.** Take the third argument out, and write the JSON in a `<script type="application/json" data-page="app">`, where it is already safe. A closure given straight to `InertiaFactory::setHtmlBootstrap()` receives the first two.
 - **A message that a version before 2.0.0-rc.41 put in the queue is not read any more.** Run or remove the ones that wait, and the ones in the failures, before the update.
 - **The value of an entity wins over a general one, in every source.** It lost to a general one in the environment. In an adapter, `ConfigResolverConformanceTestCase` asks for `createResolverWithAFixedGeneralValue()`. **The answer changes with no error,** so list who is affected before the update, with [the script below](#settings-that-change-in-200-rc49).
