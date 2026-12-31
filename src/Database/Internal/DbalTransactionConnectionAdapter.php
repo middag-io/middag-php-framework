@@ -98,7 +98,16 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
             return $this->nested($work);
         }
 
-        $result = $this->outermost($work);
+        $unknown = false;
+
+        try {
+            $result = $this->outermost($work, $unknown);
+        } catch (Throwable $throwable) {
+            // After the rollback: what clears the cache may use this connection.
+            $unknown ? $this->afterCommit->endUnknown() : $this->afterCommit->rollback();
+
+            throw $throwable;
+        }
 
         // After everything else: what runs here undoes nothing any more.
         $this->afterCommit->commit();
@@ -244,8 +253,11 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
 
     /**
      * The transaction itself; its list of work after the commit stays open.
+     *
+     * @param bool $unknown whether it failed and may have been saved: its own commit
+     *                      failed, or the database had ended it
      */
-    private function outermost(callable $work): mixed
+    private function outermost(callable $work, bool &$unknown): mixed
     {
         $this->connection->beginTransaction();
         $this->guard->open();
@@ -255,11 +267,12 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
             $result = $this->afterCommit->during($work, $this);
             $this->guard->assertCanCommit();
             $this->assertLevel(1);
+            $unknown = true;
             $this->commit();
 
             return $result;
         } catch (Throwable $throwable) {
-            $this->afterCommit->rollback();
+            $unknown = $unknown || $this->guard->hasEnded();
 
             try {
                 $this->unwind(1);
@@ -294,7 +307,9 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
                 $cause = $cause->getPrevious();
             }
 
-            throw new MiddagPersistenceException('SQL commit failed.', 0, $cause instanceof PDOException ? DriverFailure::withoutValues($cause) : $dbalException);
+            $cause = $cause instanceof PDOException ? $cause : null;
+
+            throw new MiddagPersistenceException($this->guard->commitFailure($cause) . '.', 0, $cause instanceof PDOException ? DriverFailure::withoutValues($cause) : $dbalException);
         }
     }
 
@@ -327,7 +342,7 @@ final readonly class DbalTransactionConnectionAdapter implements ConnectionAdapt
             $this->guard->fail($failure);
 
             if ($listed) {
-                $this->afterCommit->rollback();
+                $this->guard->hasEnded() ? $this->afterCommit->endUnknown() : $this->afterCommit->rollback();
             }
 
             $this->unwind($level);

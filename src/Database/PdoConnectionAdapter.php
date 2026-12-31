@@ -320,7 +320,7 @@ final readonly class PdoConnectionAdapter implements ConnectionAdapterInterface
         try {
             $this->pdo->commit();
         } catch (PDOException $pdoException) {
-            throw $this->failure('SQL commit failed', $pdoException);
+            throw $this->failure($this->guard->commitFailure($pdoException), $pdoException);
         }
     }
 

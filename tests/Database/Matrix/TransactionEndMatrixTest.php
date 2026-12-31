@@ -15,6 +15,7 @@ namespace Middag\Framework\Tests\Database\Matrix;
 use Closure;
 use Doctrine\DBAL\ConnectionException;
 use DomainException;
+use Middag\Framework\Database\AfterCommitQueue;
 use Middag\Framework\Database\Contract\ConnectionAdapterInterface;
 use Middag\Framework\Database\Internal\DbalTransactionConnectionAdapter;
 use Middag\Framework\Database\Internal\TransactionGuard;
@@ -26,6 +27,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use Throwable;
 
 /**
@@ -87,6 +89,35 @@ final class TransactionEndMatrixTest extends TestCase
         // The connection is as good as new.
         $adapter->transaction(static fn (ConnectionAdapterInterface $c): int => $c->execute('UPDATE middag_end SET v = 2 WHERE id = 2'));
         self::assertSame([0, 2, 0], $this->values());
+    }
+
+    /**
+     * A change of table sent by another way, which MySQL commits by itself. PostgreSQL
+     * does not, so there the end is asked for.
+     */
+    #[Test]
+    public function whatTheServerSavedInTheMiddleClearsTheCache(): void
+    {
+        $dbal = MatrixConnection::dbal();
+        $pdo = $dbal->getNativeConnection();
+        self::assertInstanceOf(PDO::class, $pdo);
+        $queue = new AfterCommitQueue(new NullLogger());
+        $steps = [];
+
+        $thrown = $this->failureOf(new DbalTransactionConnectionAdapter($dbal, $queue), static function (ConnectionAdapterInterface $c) use ($queue, $pdo, &$steps): void {
+            $c->execute('UPDATE middag_end SET v = 1 WHERE id = 1');
+            $queue->addFirst(static function () use (&$steps): void {
+                $steps[] = 'clearing';
+            });
+            $queue->add(static function () use (&$steps): void {
+                $steps[] = 'job';
+            });
+            $pdo->exec(MatrixConnection::driver() === 'pgsql' ? 'COMMIT' : 'ALTER TABLE middag_end ADD w INTEGER');
+        });
+
+        self::assertSame([1, 0, 0], $this->values());
+        self::assertSame(['clearing'], $steps);
+        self::assertStringContainsString('may have been saved', $thrown->getMessage());
     }
 
     /**
