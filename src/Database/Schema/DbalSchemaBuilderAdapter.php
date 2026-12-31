@@ -133,6 +133,18 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
         $schemaManager = $this->connection->createSchemaManager();
         $current = $this->introspect($tableName);
         $name = IndexName::toDrop($tableName, $indexName, IndexName::POSTGRESQL_MAX_BYTES);
+        $exact = $this->connection->getDatabasePlatform() instanceof PostgreSQLPlatform;
+        // DBAL leaves the expressions out: an index over `lower(a), b` would look like one over `b`.
+        $withExpression = !$exact ? [] : $this->connection->fetchFirstColumn(
+            'SELECT a.attname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, ord)'
+            . ' LEFT JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum'
+            . ' WHERE i.indrelid = to_regclass(?) AND c.relname = ? AND i.indexprs IS NOT NULL ORDER BY k.ord',
+            [$this->connection->quoteSingleIdentifier($tableName), $name],
+        );
+
+        if ($withExpression !== []) {
+            DescriptorFields::refuseAnotherIndex($tableName, $indexName, $fields, $withExpression, $exact);
+        }
 
         if ($current->hasIndex($name)) {
             DescriptorFields::refuseAnotherIndex(
@@ -143,7 +155,7 @@ final readonly class DbalSchemaBuilderAdapter implements SchemaBuilderAdapterInt
                     static fn (IndexedColumn $column): string => $column->getColumnName()->getIdentifier()->getValue(),
                     $current->getIndex($name)->getIndexedColumns(),
                 ),
-                $this->connection->getDatabasePlatform() instanceof PostgreSQLPlatform,
+                $exact,
             );
             $schemaManager->alterTable(new TableDiff($current, droppedIndexes: [$current->getIndex($name)]));
         }
