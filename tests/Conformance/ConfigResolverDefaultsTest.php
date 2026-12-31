@@ -48,6 +48,13 @@ final class ConfigResolverDefaultsTest extends ConfigResolverConformanceTestCase
         return new EnvConfigResolver([strtoupper($key) => $loser]);
     }
 
+    protected function createResolverWithAFixedGeneralValue(string $key, string $entitySlug, string $general, string $own): ConfigResolverInterface
+    {
+        $this->seed($key, null, $general);
+
+        return new EnvConfigResolver([strtoupper($key . '_' . $entitySlug) => $own]);
+    }
+
     protected function seed(string $key, ?string $entitySlug, string $value): void
     {
         $name = strtoupper($key) . (null !== $entitySlug ? '_' . strtoupper($entitySlug) : '');
