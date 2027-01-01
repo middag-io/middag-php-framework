@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.0.0-rc.51](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.50...v2.0.0-rc.51) (2027-01-01)
+
+
+### Bug Fixes
+
+* **conformance:** the clause that gives an index another name runs in every host ([c60baeb](https://github.com/middag-io/middag-php-framework/commit/c60baeb3e48583164fabdb4581848c765a443062))
+* **conformance:** the clause that gives an index another name runs in every host ([d8e0a85](https://github.com/middag-io/middag-php-framework/commit/d8e0a8564aa68fe183fca141cdaaed835a2778b0))
+
 ## [2.0.0-rc.50](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.49...v2.0.0-rc.50) (2026-12-31)
 
 
