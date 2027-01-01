@@ -388,6 +388,55 @@ final class GuardedPoolTest extends TestCase
         self::assertSame(['History', 'cache'], $this->read());
     }
 
+    /** A clearing that took the place of another one would be lost. */
+    #[Test]
+    public function twoDifferentClearingsNeverShareAName(): void
+    {
+        $this->transaction->open();
+        $this->pool->withSubNamespace('a')->deleteItem('bc');
+        $this->pool->withSubNamespace('ab')->deleteItem('c');
+        $this->pool->withSubNamespace('a')->withSubNamespace('b')->deleteItem('c');
+        $this->pool->withSubNamespace('a b')->deleteItem('c');
+        $this->pool->withSubNamespace('a')->withSubNamespace('b c')->clear();
+        $this->pool->withSubNamespace('a')->withSubNamespace('b')->withSubNamespace('c')->clear();
+        $this->pool->withSubNamespace('a b')->withSubNamespace('c')->clear();
+        $this->pool->withSubNamespace('a')->clear('b');
+        $this->pool->clear('b');
+        $this->pool->deleteItem('b');
+        $this->pool->deleteItems(['a', 'b']);
+        $this->pool->deleteItem('a b');
+
+        self::assertCount(12, $this->transaction->clearings());
+        $this->transaction->rollback();
+    }
+
+    /** It may be in a transaction that only the host can see. */
+    #[Test]
+    public function theHostIsToldOnceOfEachClearingWithNoBoundaryOpen(): void
+    {
+        $this->pool->deleteItem('nobody listens');
+        $told = [];
+        $this->transaction->whenCleared(static function (callable $work, string $name) use (&$told): void {
+            $told[$name] = $work;
+        });
+        $this->read();
+        $this->pool->deleteItems([]);
+        self::assertSame([], $told, 'a read and nothing to clear tell nothing');
+
+        $this->pool->deleteItem('history');
+        $this->pool->deleteItem('history');
+        $this->pool->save($this->pool->getItem('history')->set('old again'));
+        self::assertCount(1, $told);
+        array_map(static function (callable $work): void { $work(); }, $told);
+        self::assertFalse($this->pool->hasItem('history'), 'it clears again');
+        self::assertCount(1, $told, 'and that one is not told');
+
+        $this->transaction->open();
+        $this->pool->deleteItem('another');
+        $this->transaction->commit();
+        self::assertCount(1, $told, 'the one of a boundary is known by clearings()');
+    }
+
     /** So a long transaction keeps one clearing for each thing, and two pools do not share one. */
     #[Test]
     public function theSameClearingIsKeptOnceForEachPool(): void

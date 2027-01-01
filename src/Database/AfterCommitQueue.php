@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Database;
 
+use Closure;
 use Middag\Framework\Database\Contract\TransactionManagerInterface;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -50,6 +51,9 @@ final class AfterCommitQueue
 
     /** How many calls of the library are running their work. */
     private int $depth = 0;
+
+    /** @var null|Closure(callable(): void, string): void */
+    private ?Closure $whenCleared = null;
 
     public function __construct(private readonly LoggerInterface $logger) {}
 
@@ -161,6 +165,32 @@ final class AfterCommitQueue
         $innermost = array_key_last($this->boundaries);
 
         return $innermost === null ? [] : [...$this->boundaries[$innermost]['always'], ...$this->boundaries[$innermost]['first']];
+    }
+
+    /**
+     * Tell the host of each clearing that ran at once, because no boundary was open.
+     * A transaction of other code may be, and the host alone can ask: then it runs the
+     * clearing once more after that one.
+     *
+     * @param Closure(callable(): void, string): void $told receives what clears again, and its name
+     *
+     * @internal
+     */
+    public function whenCleared(Closure $told): void
+    {
+        $this->whenCleared = $told;
+    }
+
+    /**
+     * @param callable(): void $work
+     *
+     * @internal called by the cache
+     */
+    public function cleared(callable $work, string $name): void
+    {
+        if ($this->whenCleared instanceof Closure) {
+            ($this->whenCleared)($work, $name);
+        }
     }
 
     /**

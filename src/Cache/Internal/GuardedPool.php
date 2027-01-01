@@ -154,6 +154,10 @@ class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInt
 
     public function deleteItems(array $keys): bool
     {
+        if ($keys === []) {
+            return true;
+        }
+
         self::validateKeys($keys);
         $pool = $this->pool;
 
@@ -173,7 +177,8 @@ class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInt
 
         $clone = clone $this;
         $clone->pool = $pool->withSubNamespace($namespace);
-        $clone->scope .= $namespace . ' ';
+        // With its length, so "a" and then "b" is never the same as "a b".
+        $clone->scope .= serialize($namespace);
 
         return $clone;
     }
@@ -198,15 +203,21 @@ class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInt
      */
     protected function clearing(string $what, Closure $work): bool
     {
+        $name = sprintf('pool %d %s%s', spl_object_id($this->pause), $this->scope, $what);
+        $clear = function () use ($what, $work): void {
+            $this->clearNow($what, $work);
+        };
+
         if ($this->transaction?->endIsSeen()) {
-            $this->transaction->afterCommit(function () use ($what, $work): void {
-                $this->clearNow($what, $work);
-            }, sprintf('pool %d %s%s', spl_object_id($this->pause), $this->scope, $what));
+            $this->transaction->afterCommit($clear, $name);
 
             return true;
         }
 
-        return $this->clearNow($what, $work);
+        $cleared = $this->clearNow($what, $work);
+        $this->transaction?->cleared($clear, $name);
+
+        return $cleared;
     }
 
     /**

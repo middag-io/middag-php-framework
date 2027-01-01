@@ -67,6 +67,17 @@ final class OpenTransaction
         $this->queue()->addFirst($work, $name);
     }
 
+    /**
+     * Something was cleared at once, because no boundary is open.
+     *
+     * @param callable(): void $work what clears it again
+     * @param string           $name what it clears
+     */
+    public function cleared(callable $work, string $name): void
+    {
+        $this->queue()->cleared($work, $name);
+    }
+
     private function queue(): AfterCommitQueue
     {
         return $this->known ??= ($this->queue)();
