@@ -9,6 +9,26 @@ supported releases.
 A release candidate has no support promise. This section says what a project
 that already runs one has to look at.
 
+### To 2.0.0-rc.53
+
+- **The pattern of a `matches` condition is read as a field `pattern` is,** with the `v` flag of ECMAScript, and the screen reads it so too. It still looks anywhere in the value. Update `middag-io/moodle` and `@middag-io/react` together with this version: before, each side may give another answer.
+  - **A character is one code point,** so `^.$` holds for an emoji. `\p{L}` and `\u{1F44D}` are read now, and were refused.
+  - **Some patterns that were read are refused when the field is built,** with the reason, because a browser refuses them or the server cannot read them alike. Write them in another way:
+
+    | Before | Now |
+    | --- | --- |
+    | `a\-b` | `a-b` |
+    | `[a-]`, `[-a]` | `[a\-]` |
+    | `[(]`, `[/]`, `[[]` | `[\(]`, `[\/]`, `[\[]` |
+    | `a{`, `}`, `]` | `a\{`, `\}`, `\]` |
+    | `[!!]`, `[~~]`, and the same with ``# $ % * + , . : ; < = > ? @ ^ ` `` | `[!]`, `[~]`: each sign once |
+    | `(?=a)*b`, `(?=a)?b` | `b`: a lookahead that may be absent asks for nothing |
+    | `(?=a)+b`, `(?=a){2}b` | `(?=a)b` |
+    | `[\1]` | `[\x01]`: inside a class it was the character of code 1, and never a group |
+    | `[\w&&\d]`, `[!--b]` | write the class with no operation between sets |
+
+  Every condition is built with its form, so a test that builds each form of yours finds them all.
+
 ### To 2.0.0-rc.52
 
 - **A cache adapter that refuses to clear one entry, and still answers, no longer stops the others.** It says so with `false` and with no exception to its logger. The library clears the other entries, and tries that one again after 30 seconds, at the next write or clearing of the same process. One that only reads does not try again, and its old value stays until it expires. The first reading after a pause of the cache may wait for an entry that is held. An exception told to the logger still pauses the whole cache. An application changes nothing. In an adapter of yours, tell an exception only when the cache does not answer.

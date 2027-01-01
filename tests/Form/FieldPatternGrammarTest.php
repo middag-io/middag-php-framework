@@ -430,15 +430,17 @@ final class FieldPatternGrammarTest extends TestCase
     }
 
     #[Test]
-    public function aConditionKeepsTheFlaglessGrammar(): void
+    public function aConditionHasTheSameGrammar(): void
     {
-        // Valid without flags (legacy syntax) though invalid under "v": a condition keeps reading it.
-        foreach (['a{', '[a-z-]', 'a{,3}', '[/]', '\-', '(a)\2'] as $pattern) {
-            self::assertNotNull(EcmaScriptPattern::toPcre($pattern), $pattern);
+        $evaluator = new ConditionEvaluator();
+
+        // Valid with no flag (legacy syntax), and refused by the browser under "v".
+        foreach (['a{' => 'a{', '[a-z-]' => 'ab-c', 'a{,3}' => 'a{,3}', '[/]' => '/', '\-' => '-', '(a)\2' => "a\2"] as $pattern => $value) {
+            self::assertNull(EcmaScriptPattern::toPcre($pattern), $pattern);
+            self::assertFalse($evaluator->evaluate(new Condition('f', ConditionOperator::Matches, $pattern, Condition::KIND_VISIBLE_WHEN), ['f' => $value]), $pattern);
         }
 
-        $evaluator = new ConditionEvaluator();
-        $condition = new Condition('f', ConditionOperator::Matches, '^[a-z-]+$', Condition::KIND_VISIBLE_WHEN);
+        $condition = new Condition('f', ConditionOperator::Matches, '^[a-z\-]+$', Condition::KIND_VISIBLE_WHEN);
 
         self::assertTrue($evaluator->evaluate($condition, ['f' => 'ab-c']));
         self::assertFalse($evaluator->evaluate($condition, ['f' => 'ab_c']));

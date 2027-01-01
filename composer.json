@@ -92,7 +92,7 @@
     "league/flysystem": "^3.25.1",
     "league/flysystem-local": "^3.25.1",
     "league/mime-type-detection": "^1.16",
-    "middag-io/test-cases": "0.2.0",
+    "middag-io/test-cases": "0.3.0",
     "phpstan/phpstan": "~2.3.0 || ~2.4.0",
     "phpstan/phpstan-deprecation-rules": "^2.0",
     "phpunit/phpunit": "^11.0",
@@ -106,7 +106,7 @@
   },
   "conflict": {
     "doctrine/dbal": "<4.4.5",
-    "middag-io/moodle": ">1.0.0 <2.0.0-rc.39",
+    "middag-io/moodle": ">1.0.0 <2.0.0-rc.41",
     "middag-io/wordpress": ">1.0.0 <2.0.0-rc.27",
     "sentry/sentry": "<4.0 || >=6.0",
     "symfony/amqp-messenger": "<7.4 || >=8.0,<8.1",

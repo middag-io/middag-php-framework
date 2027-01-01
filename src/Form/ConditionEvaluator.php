@@ -177,7 +177,7 @@ final class ConditionEvaluator
      * The pattern is translated to PCRE (see EcmaScriptPattern) and compiled in UTF
      * mode through the `(*UTF)` verb rather than the `u` modifier: in PHP the
      * `u` modifier also turns on Unicode properties for `\d`, `\w`, `\s` and
-     * `\b`, which ECMAScript without flags keeps ASCII-only. `D` makes `$`
+     * `\b`, which the `v` flag of ECMAScript keeps ASCII-only. `D` makes `$`
      * match only at the very end of the subject, as in ECMAScript.
      *
      * @param string $pattern a pattern in the shared ECMAScript/PCRE subset, without delimiters or flags

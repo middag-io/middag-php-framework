@@ -282,8 +282,9 @@ final class ConditionEvaluatorTest extends TestCase
         self::assertFalse($this->eval(ConditionOperator::Matches, 'date', '^\d{2}\/\d{2}$', ['date' => '12\/31']));
         // An escaped backslash followed by a slash: a literal "\" then a "/".
         self::assertTrue($this->eval(ConditionOperator::Matches, 'path', '^a\\\/b$', ['path' => 'a\/b']));
-        // A slash inside a character class.
-        self::assertTrue($this->eval(ConditionOperator::Matches, 'path', '^[/x]+$', ['path' => '/x/']));
+        // Inside a character class the slash needs its escape, as in the browser.
+        self::assertTrue($this->eval(ConditionOperator::Matches, 'path', '^[\/x]+$', ['path' => '/x/']));
+        self::assertFalse($this->eval(ConditionOperator::Matches, 'path', '^[/x]+$', ['path' => '/x/']));
     }
 
     #[Test]
@@ -335,7 +336,7 @@ final class ConditionEvaluatorTest extends TestCase
 
     #[Test]
     #[DataProvider('ecmascriptSemantics')]
-    public function matchesFollowsEcmascriptWithoutFlags(string $pattern, string $subject, bool $expected): void
+    public function matchesFollowsTheVFlagOfEcmascript(string $pattern, string $subject, bool $expected): void
     {
         self::assertSame($expected, $this->eval(ConditionOperator::Matches, 'f', $pattern, ['f' => $subject]));
     }
@@ -343,7 +344,7 @@ final class ConditionEvaluatorTest extends TestCase
     /** @return iterable<string, array{string, string, bool}> */
     public static function ecmascriptSemantics(): iterable
     {
-        // \w, \d and \b are ASCII-only without the u flag.
+        // \w, \d and \b are ASCII-only, also with the v flag.
         yield '\w is ASCII' => ['^\w+$', 'café', false];
 
         yield '\w ASCII word' => ['^\w+$', 'Jose_1', true];
@@ -392,14 +393,25 @@ final class ConditionEvaluatorTest extends TestCase
 
         yield 'negated empty class' => ['^a[^]$', "a\n", true];
 
-        // "[" inside a class is literal, not a POSIX class.
-        yield 'bracket in a class' => ['^[[:a]+$', ':[a', true];
+        // An escaped "[" inside a class is literal, not a POSIX class.
+        yield 'bracket in a class' => ['^[\[:a]+$', ':[a', true];
+
+        // A character is one code point, and a property names a letter of any alphabet.
+        yield 'an emoji is one character' => ['^.$', "\u{1F44D}", true];
+
+        yield 'an emoji is not two characters' => ['^..$', "\u{1F44D}", false];
+
+        yield 'an emoji of two code points is two characters' => ['^..$', "\u{1F44D}\u{1F3FD}", true];
+
+        yield 'property' => ['^\p{L}+$', 'João', true];
+
+        yield 'property with no letter' => ['\p{L}', '12', false];
+
+        yield 'braced code point' => ['^\u{1F44D}$', "\u{1F44D}", true];
 
         yield 'groups and lookarounds' => ['^(?:a)(?=b)(?!c)b(?<n>d)\k<n>(?<=d)$', 'abdd', true];
 
         yield 'lazy quantifier' => ['^a+?$', 'aa', true];
-
-        yield 'escaped non-ASCII letter' => ['^\é$', 'é', true];
 
         yield 'control escape' => ['^\cJ$', "\n", true];
 
@@ -430,11 +442,7 @@ final class ConditionEvaluatorTest extends TestCase
 
         yield 'end anchor' => ['a\z', 'a'];
 
-        yield 'property' => ['\p{L}', 'a'];
-
         yield 'braced hex' => ['\x{41}', 'A'];
-
-        yield 'braced unicode' => ['\u{41}', 'A'];
 
         yield 'possessive' => ['^a++$', 'aa'];
 
@@ -442,7 +450,7 @@ final class ConditionEvaluatorTest extends TestCase
     }
 
     /**
-     * What `new RegExp(pattern).test(value)` says, run in Node 24. `\S` inside a class
+     * What `new RegExp(pattern, 'v').test(value)` says, run in Node 24. `\S` inside a class
      * was refused, so a condition with `[\s\S]` never held on the server.
      */
     #[Test]
@@ -460,11 +468,11 @@ final class ConditionEvaluatorTest extends TestCase
             '^[\S\n]+$' => ['^', ']', 'a', 'ab', "\n", "a\nb", "\u{85}", '-', '/', '[', "\u{E9}"],
             '^[^\S\n]+$' => [' ', "\u{A0}", "\u{FEFF}", " \t"],
             '^[^a\S]$' => [' ', "\n", "\u{A0}", "\u{FEFF}"],
-            '[\S-]' => ['^', ']', 'a', 'ab', "a\nb", 'a b', "\u{85}", '-', '/', '[', "\u{E9}"],
-            '^[-\S]$' => ['^', ']', 'a', "\u{85}", '-', '/', '[', "\u{E9}"],
+            '[\S\-]' => ['^', ']', 'a', 'ab', "a\nb", 'a b', "\u{85}", '-', '/', '[', "\u{E9}"],
+            '^[\-\S]$' => ['^', ']', 'a', "\u{85}", '-', '/', '[', "\u{E9}"],
             '^[\s\S]{3}$' => ["a\nb", 'a b'],
             '^[\d\S]$' => ['^', ']', 'a', "\u{85}", '-', '/', '[', "\u{E9}"],
-            '^[\S/[]$' => ['^', ']', 'a', "\u{85}", '-', '/', '[', "\u{E9}"],
+            '^[\S\/\[]$' => ['^', ']', 'a', "\u{85}", '-', '/', '[', "\u{E9}"],
         ];
 
         foreach ($holds as $pattern => $matched) {
@@ -499,13 +507,30 @@ final class ConditionEvaluatorTest extends TestCase
     {
         yield 'a flag of PCRE' => ['(?i)a', 'the group syntax "(?i"'];
 
-        yield 'a set at the end of a range' => ['[a-\Sz]', 'the escape "\S" beside a "-"'];
+        yield 'a set at the end of a range' => ['[a-\Sz]', 'the range in a character class'];
 
-        yield 'a set at the start of a range' => ['[\S-z]', 'the escape "\S" beside a "-"'];
+        yield 'a set at the start of a range' => ['[\S-z]', 'the range in a character class'];
+
+        // A browser without the "v" flag reads these two as text.
+        yield 'an intersection of sets' => ['[\w&&\d]', 'the doubled punctuator "&&"'];
+
+        yield 'a subtraction of sets' => ['[!--b]', 'the class-set subtraction "--"'];
+
+        yield 'a class inside a class' => ['[[a-z]]', 'the nested character class'];
+
+        yield 'a text inside a class' => ['[\q{abc}]', 'the class-set string escape'];
+
+        yield 'a property of texts' => ['\p{RGI_Emoji}', 'the Unicode property "\p{RGI_Emoji}"'];
+
+        yield 'an escape that changes nothing' => ['a\-b', 'the identity escape "\-"'];
+
+        yield 'a "-" at the edge of a class' => ['[a-]', 'the range in a character class'];
+
+        yield 'an unescaped "(" in a class' => ['[(]', 'the unescaped "("'];
 
         yield 'a class that does not close' => ['[\S', 'the unclosed character class'];
 
-        yield 'a group that does not close' => ['(', 'is not a valid regular expression'];
+        yield 'a group that does not close' => ['(', 'the unclosed group'];
 
         yield 'no pattern' => [123, 'int was given'];
     }
