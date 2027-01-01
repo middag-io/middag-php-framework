@@ -57,7 +57,7 @@ use function uniqid;
  *
  * A backend that answers, and refuses to clear one entry, as when another process
  * holds its row, is another thing: the others are still cleared, and that one is
- * tried again later. The adapter says it with `false` and with no exception to the
+ * tried again later, by a write or a clearing of the same process. The adapter says it with `false` and with no exception to the
  * logger, since an exception there pauses the whole pool. A suite that can make its
  * backend refuse one says how in {@see self::refuseToClear()}; for the others the
  * kit refuses it in front of the adapter.

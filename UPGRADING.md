@@ -11,7 +11,7 @@ that already runs one has to look at.
 
 ### To 2.0.0-rc.52
 
-- **A cache adapter that refuses to clear one entry, and still answers, no longer stops the others.** It says so with `false` and with no exception to its logger. The library clears the other entries, and tries that one again after 30 seconds, at the next write or clearing. An exception told to the logger still pauses the whole cache. An application changes nothing. In an adapter of yours, tell an exception only when the cache does not answer.
+- **A cache adapter that refuses to clear one entry, and still answers, no longer stops the others.** It says so with `false` and with no exception to its logger. The library clears the other entries, and tries that one again after 30 seconds, at the next write or clearing of the same process. One that only reads does not try again, and its old value stays until it expires. The first reading after a pause of the cache may wait for an entry that is held. An exception told to the logger still pauses the whole cache. An application changes nothing. In an adapter of yours, tell an exception only when the cache does not answer.
 - **`CacheAdapterConformanceTestCase` has one more clause,** `aClearingThatIsRefusedStopsNoOtherAndIsTriedAgain`. It runs with no change in your suite. To prove it with your backend, override `refuseToClear()`.
 
 ### To 2.0.0-rc.50

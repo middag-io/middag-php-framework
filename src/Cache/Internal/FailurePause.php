@@ -31,7 +31,10 @@ use function count;
  * A pool that answers and refuses one clearing, as when another connection holds
  * the row, does not pause. That clearing is tried again after the same time, by a
  * write or another clearing and never by a reading, because it may wait for the
- * row. One that is refused again ends the round, so each round waits once.
+ * row. One that is refused again ends the round, so each round waits once. A
+ * process that only reads never tries again, and the old value stays there until it
+ * expires. The first reading after a pause may wait for such a row, because what was
+ * cleared during the pause is cleared before it.
  *
  * @internal
  */
