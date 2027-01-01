@@ -21,6 +21,10 @@ that already runs one has to look at.
     | `[a-]`, `[-a]` | `[a\-]` |
     | `[(]`, `[/]`, `[[]` | `[\(]`, `[\/]`, `[\[]` |
     | `a{`, `}`, `]` | `a\{`, `\}`, `\]` |
+    | `[!!]`, `[~~]`, and any other sign twice | `[!]`, `[~]` |
+    | `(?=a)*b`, `(?=a)?b` | `b`: a lookahead that may be absent asks for nothing |
+    | `(?=a)+b`, `(?=a){2}b` | `(?=a)b` |
+    | `[\1]` | `[\x01]`: inside a class it was the character of code 1, and never a group |
     | `[\w&&\d]`, `[!--b]` | write the class with no operation between sets |
 
   Every condition is built with its form, so a test that builds each form of yours finds them all.
