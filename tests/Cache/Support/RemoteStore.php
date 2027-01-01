@@ -30,6 +30,12 @@ final class RemoteStore
 
     public int $asked = 0;
 
+    /** @var list<string> how the ids end that somebody else holds: they are not cleared */
+    public array $held = [];
+
+    /** How many times one that is held was asked for. */
+    public int $waits = 0;
+
     /** @var array<string, array{value: string, until: ?int}> */
     private array $entries = [];
 
@@ -54,15 +60,25 @@ final class RemoteStore
         $this->entries[$id] = ['value' => $value, 'until' => $lifetime > 0 ? $this->clock->now()->getTimestamp() + $lifetime : null];
     }
 
-    public function drop(string $prefix, ?string $id = null): void
+    public function drop(string $prefix, ?string $id = null): bool
     {
         $this->ask();
 
         foreach (array_keys($this->entries) as $known) {
             if ($id === null ? str_starts_with((string) $known, $prefix) : $known === $id) {
+                foreach ($this->held as $end) {
+                    if (str_ends_with((string) $known, $end)) {
+                        ++$this->waits;
+
+                        return false;
+                    }
+                }
+
                 unset($this->entries[$known]);
             }
         }
+
+        return true;
     }
 
     private function ask(): void

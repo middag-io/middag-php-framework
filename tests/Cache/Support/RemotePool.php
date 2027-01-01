@@ -45,18 +45,18 @@ final class RemotePool extends AbstractAdapter
 
     protected function doClear(string $namespace): bool
     {
-        $this->store->drop($namespace);
-
-        return true;
+        return $this->store->drop($namespace);
     }
 
     protected function doDelete(array $ids): bool
     {
+        $deleted = true;
+
         foreach ($ids as $id) {
-            $this->store->drop('', $id);
+            $deleted = $this->store->drop('', $id) && $deleted;
         }
 
-        return true;
+        return $deleted;
     }
 
     protected function doSave(array $values, int $lifetime): array

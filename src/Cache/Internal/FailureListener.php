@@ -33,6 +33,10 @@ use function trigger_error;
  * where the failure is seen, so this logger stands before the one of the pool
  * and hands every message on.
  *
+ * What an adapter says by it: an exception told here pauses the whole pool. A
+ * clearing that answers false and tells no exception was refused alone: the pool
+ * goes on, and only that clearing is tried again ({@see FailurePause}).
+ *
  * @internal
  */
 final class FailureListener extends AbstractLogger
