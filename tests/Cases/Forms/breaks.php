@@ -31,4 +31,12 @@ return [
     'an unknown field is never refused' => [
         ["{$form}/AbstractForm.php", 'if ($this->refusesUnknownFields()) {', 'if (false) {'],
     ],
+    'an emoji is more than one character' => [
+        ["{$form}/ConditionEvaluator.php", "preg_match('/(*UTF)' . \$translated", "preg_match('/' . \$translated"],
+    ],
+    'an operation between sets is read as text' => [
+        ["{$form}/Validation/EcmaScriptPattern.php", "if (substr(\$pattern, \$j, 1) === '-') {", 'if (false) {'],
+        ["{$form}/Validation/EcmaScriptPattern.php", "if (str_contains('()[]{}/|-', \$char)) {", "if (str_contains('()[]{}/|', \$char)) {"],
+        ["{$form}/Validation/EcmaScriptPattern.php", 'substr($pattern, $j + 1, 1) === $char) {', 'false) {'],
+    ],
 ];

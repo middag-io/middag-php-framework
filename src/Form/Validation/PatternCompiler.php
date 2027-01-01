@@ -43,12 +43,12 @@ final class PatternCompiler
      */
     public static function compile(string $pattern): string
     {
-        return self::build('Field pattern', $pattern, true, '/(*UTF)^(?:', ')$/D');
+        return self::build('Field pattern', $pattern, '/(*UTF)^(?:', ')$/D');
     }
 
     /**
      * The PCRE pattern of a `matches` condition, which looks for it anywhere in the
-     * value, as `new RegExp(pattern)` does.
+     * value, as `new RegExp(pattern, 'v')` does.
      *
      * @throws InvalidArgumentException when the server cannot read the pattern as the screen does
      */
@@ -58,15 +58,15 @@ final class PatternCompiler
             throw new InvalidArgumentException(sprintf('The value of a "matches" condition is a pattern, and %s was given.', get_debug_type($pattern)));
         }
 
-        return self::build('Condition pattern', $pattern, false, '/(*UTF)', '/D');
+        return self::build('Condition pattern', $pattern, '/(*UTF)', '/D');
     }
 
-    private static function build(string $what, string $pattern, bool $unicode, string $before, string $after): string
+    private static function build(string $what, string $pattern, string $before, string $after): string
     {
-        $translated = EcmaScriptPattern::toPcre($pattern, $unicode);
+        $translated = EcmaScriptPattern::toPcre($pattern);
 
         if ($translated === null) {
-            throw new InvalidArgumentException(sprintf('%s "%s" is refused: %s.', $what, $pattern, EcmaScriptPattern::refusal($pattern, $unicode) ?? 'it is not a valid ECMAScript regular expression the server supports'));
+            throw new InvalidArgumentException(sprintf('%s "%s" is refused: %s.', $what, $pattern, EcmaScriptPattern::refusal($pattern) ?? 'it is not a valid ECMAScript regular expression the server supports'));
         }
 
         $compiled = $before . $translated . $after;

@@ -2720,20 +2720,17 @@ The operators have these semantics:
   on the screen, so for a text `exists` always holds, on the client and on the
   server. To ask whether something was typed, use `empty` the other way around:
   `hiddenWhen('note', ConditionOperator::Empty, null)`.
-- `matches`: the value is a regular expression pattern in the subset that
-  ECMAScript without flags and PCRE share, without delimiters or flags
-  (`'^[a-z]+$'`, not `'/^[a-z]+$/i'`). It reaches the wire unchanged. The
-  server adds the delimiters itself and translates the pattern so it matches
-  as the client's `new RegExp(pattern)` does: `\d`, `\w` and `\b` are
-  ASCII-only, `\s` and `.` use the ECMAScript sets, `\uXXXX` is a code point,
-  `[]` never matches and `[^]` matches any character. PCRE-only syntax
-  (inline flags such as `(?i)`, `(*VERB)`, `\Q...\E`, `\A`, `\z`,
-  `\p{..}`, `\x{..}`, possessive quantifiers, atomic groups) and `\S` beside a
-  `-` inside a class are refused when the field is built, with the reason: the
-  condition would never hold on the server. A field value that is not a string
-  evaluates to false. The server matches
-  by code point, so a character outside the Basic Multilingual Plane counts
-  as one character, where ECMAScript without the `u` flag sees two.
+- `matches`: the value is a regular expression pattern, without delimiters or
+  flags (`'^[a-z]+$'`, not `'/^[a-z]+$/i'`). It reaches the wire unchanged. It is
+  read as ECMAScript under the `v` flag, with the grammar and the refusals of a
+  field `pattern` ([Request input and forms](#request-input-and-forms)), and it is looked for anywhere
+  in the value: the server matches as the client's `new RegExp(pattern, 'v')`
+  does. A character is one code point, `\p{L}` is a letter of any alphabet, and
+  `\d`, `\w` and `\b` are ASCII-only. A pattern that the server cannot read is
+  refused when the field is built, with the reason: the condition would never
+  hold on the server. That includes the operations between sets of the `v` flag,
+  `&&` and `--` inside a class. A field value that is not a string evaluates to
+  false.
 - `equals`, `not_equals`, `in` and `not_in` compare as text, as the client
   does: `18` and `'18'` are the same. A missing field, null and `''` are the
   same.

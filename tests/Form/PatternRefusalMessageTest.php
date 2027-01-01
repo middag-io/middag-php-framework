@@ -111,6 +111,6 @@ final class PatternRefusalMessageTest extends TestCase
     #[Test]
     public function aTranslatablePatternHasNoRefusal(): void
     {
-        self::assertNull(EcmaScriptPattern::refusal('^[a-z]+$', true));
+        self::assertNull(EcmaScriptPattern::refusal('^[a-z]+$'));
     }
 }
