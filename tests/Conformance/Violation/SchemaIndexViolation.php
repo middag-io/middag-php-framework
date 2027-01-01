@@ -19,7 +19,8 @@ use Middag\Framework\Database\Schema\SqliteSchemaBuilderAdapter;
 use PDO;
 
 /**
- * A host that fails for an index that does not exist, and drops by the name alone.
+ * A host that names the indexes, fails for one that does not exist, and drops by the
+ * name alone.
  *
  * @internal
  */
@@ -30,8 +31,14 @@ final class SchemaIndexViolation extends SchemaIndexConformanceTestCase implemen
         return [
             'toDropAnIndexThatDoesNotExistIsNotAnError',
             'toDropAnIndexWithoutItsColumnsIsRefused',
+            'toGiveAnIndexAnotherNameRunsAgain',
             'theNameOfOneIndexWithTheColumnsOfAnotherDropsNoneByMistake',
         ];
+    }
+
+    protected function hostNamesTheIndexes(): bool
+    {
+        return true;
     }
 
     protected function createAdapter(): SchemaBuilderAdapterInterface

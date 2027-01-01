@@ -70,20 +70,23 @@ abstract class SchemaIndexConformanceTestCase extends TestCase
 
     /**
      * The new name is there, the old one left, and the migration that stopped after that
-     * runs again.
+     * runs again. A host that gives its own names has one index over those columns, and
+     * no other name to give it: there, to drop it again does nothing.
      */
     #[Test]
     final public function toGiveAnIndexAnotherNameRunsAgain(): void
     {
-        if ($this->hostNamesTheIndexes()) {
-            $this->markTestSkipped('The host gives its own names to the indexes.');
-        }
-
         $this->withATable(function (SchemaBuilderAdapterInterface $adapter, string $table): void {
-            $adapter->addIndex($table, ['name' => 'kit_new_state', 'fields' => ['state']]);
+            $hasTheNewName = !$this->hostNamesTheIndexes();
+
+            if ($hasTheNewName) {
+                $adapter->addIndex($table, ['name' => 'kit_new_state', 'fields' => ['state']]);
+            }
+
             $adapter->dropIndex($table, 'kit_state', ['state']);
             $adapter->dropIndex($table, 'kit_state', ['state']);
-            $this->assertTrue($adapter->indexExistsOnColumns($table, ['state']), 'The index of the new name stays.');
+            $this->assertSame($hasTheNewName, $adapter->indexExistsOnColumns($table, ['state']), 'The index of the new name stays.');
+            $this->assertTrue($adapter->indexExistsOnColumns($table, ['owner', 'state']), 'The other index stays.');
 
             $adapter->dropIndex($table, 'kit_new_state', ['state']);
             $this->assertFalse($adapter->indexExistsOnColumns($table, ['state']));
