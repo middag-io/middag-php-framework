@@ -7,7 +7,6 @@
 
 * **cache:** a clearing that the pool refuses is tried again alone, and pauses nothing ([9ede569](https://github.com/middag-io/middag-php-framework/commit/9ede569a53c9181696d66829cf35665e5a483669))
 * **cache:** two different clearings never share a name, and the host knows of one with no boundary open ([48010de](https://github.com/middag-io/middag-php-framework/commit/48010de21651aae8cdb15acc3a1d5596e043663c))
-* **database:** a host can run the clearings of a boundary once more ([8d73e83](https://github.com/middag-io/middag-php-framework/commit/8d73e8399a0a99a64fd3a18c40731967068d5fe6))
 * **database:** a host can run the clearings of a boundary once more ([f8c7638](https://github.com/middag-io/middag-php-framework/commit/f8c7638ba58f660b85e2798d22b0a2f00d13db56))
 
 
