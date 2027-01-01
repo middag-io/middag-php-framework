@@ -491,6 +491,119 @@ final class GuardedPoolTest extends TestCase
         self::assertFalse($this->pool->hasItem('held'));
     }
 
+    /** The same key in another part of the pool is another entry. */
+    #[Test]
+    public function aNewValueInAnotherPartLeavesTheRefusedClearing(): void
+    {
+        $part = $this->pool->withSubNamespace('part');
+        self::assertTrue($part->save($part->getItem('held')->set('value')));
+        $this->store->held = ['held'];
+        self::assertFalse($part->deleteItem('held'));
+        $this->store->held = [];
+        $this->keep(['held']);
+        $this->clock->sleep(31);
+        $this->pool->deleteItem('another');
+
+        self::assertFalse($part->hasItem('held'));
+        self::assertTrue($this->pool->hasItem('held'));
+    }
+
+    /** What waits for commit() in the pool is not written by the commit() of a part. */
+    #[Test]
+    public function aPartDoesNotAnswerForWhatIsDeferredInThePool(): void
+    {
+        $name = 'held';
+        $this->pool->saveDeferred($this->pool->getItem($name)->set('deferred'));
+        $part = $this->pool->withSubNamespace('part');
+        self::assertTrue($part->save($part->getItem($name)->set('value')));
+        $this->store->held = [$name];
+        self::assertFalse($part->deleteItem($name));
+        $this->store->held = [];
+        $part->commit();
+        $this->clock->sleep(31);
+        $this->pool->deleteItem('another');
+
+        self::assertFalse($part->hasItem($name));
+    }
+
+    #[Test]
+    public function aValueThatTheCallbackDoesNotStoreLeavesTheRefusedClearing(): void
+    {
+        $this->keep(['held']);
+        $this->store->held = ['held'];
+        $this->pool->deleteItem('held');
+        $this->store->held = [];
+        $this->pool->get('held', static function (ItemInterface $item, bool &$save): string {
+            $save = false;
+
+            return 'new';
+        }, INF);
+        $this->clock->sleep(31);
+        $this->pool->deleteItem('another');
+
+        self::assertFalse($this->pool->hasItem('held'));
+    }
+
+    /** A value that was refused before, of another key, says nothing of this one. */
+    #[Test]
+    public function aNewValueCountsAlsoAfterAnotherOneThatWasNotKept(): void
+    {
+        $this->keep(['held']);
+        $this->store->held = ['held'];
+        $this->pool->deleteItem('held');
+        $this->store->held = [];
+        $this->store->full = true;
+        // Symfony writes it when it is read, and nobody asks whether it was kept.
+        $this->pool->saveDeferred($this->pool->getItem('too big')->set('x'));
+        $this->pool->getItem('too big');
+        $this->store->full = false;
+        $this->pool->get('held', static fn (): string => 'new', INF);
+        $this->clock->sleep(31);
+        $this->pool->deleteItem('another');
+
+        self::assertSame('new', $this->pool->getItem('held')->get());
+    }
+
+    #[Test]
+    public function aPoolThatPausesEndsTheRound(): void
+    {
+        $pause = new FailurePause(30, $this->clock);
+        $tried = [];
+
+        foreach (['first', 'second'] as $id) {
+            $pause->keepRefused($id, static function () use ($pause, $id, &$tried): bool {
+                $tried[] = $id;
+                $pause->failed();
+
+                return true;
+            });
+        }
+
+        $this->clock->sleep(31);
+        $pause->tryRefused();
+        self::assertSame(['first'], $tried);
+    }
+
+    #[Test]
+    public function aFullListStillTakesTheSameClearingAgain(): void
+    {
+        $pause = new FailurePause(30, $this->clock);
+        $ran = [];
+
+        for ($i = 0; $i < 10_000; ++$i) {
+            $pause->keepRefused('key ' . $i, static fn (): bool => true);
+        }
+
+        $pause->keepRefused('key 0', static function () use (&$ran): bool {
+            $ran[] = 'the last one';
+
+            return true;
+        });
+        $this->clock->sleep(31);
+        $pause->tryRefused();
+        self::assertSame(['the last one'], $ran);
+    }
+
     /** A clearing of the whole pool has no key, and is tried again too. */
     #[Test]
     public function aRefusedClearingOfEverythingIsTriedAgain(): void
