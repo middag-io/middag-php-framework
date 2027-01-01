@@ -21,7 +21,7 @@ that already runs one has to look at.
     | `[a-]`, `[-a]` | `[a\-]` |
     | `[(]`, `[/]`, `[[]` | `[\(]`, `[\/]`, `[\[]` |
     | `a{`, `}`, `]` | `a\{`, `\}`, `\]` |
-    | `[!!]`, `[~~]`, and any other sign twice | `[!]`, `[~]` |
+    | `[!!]`, `[~~]`, and the same with ``# $ % * + , . : ; < = > ? @ ^ ` `` | `[!]`, `[~]`: each sign once |
     | `(?=a)*b`, `(?=a)?b` | `b`: a lookahead that may be absent asks for nothing |
     | `(?=a)+b`, `(?=a){2}b` | `(?=a)b` |
     | `[\1]` | `[\x01]`: inside a class it was the character of code 1, and never a group |
