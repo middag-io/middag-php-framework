@@ -30,6 +30,8 @@ use Symfony\Contracts\Cache\CacheInterface;
 use Symfony\Contracts\Cache\ItemInterface;
 use Symfony\Contracts\Cache\NamespacedPoolInterface;
 
+use function array_keys;
+use function array_map;
 use function is_object;
 use function serialize;
 use function spl_object_id;
@@ -58,6 +60,9 @@ use function spl_object_id;
 class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInterface, PruneableInterface, ResettableInterface
 {
     private string $scope = '';
+
+    /** @var list<string> the keys that wait for commit() */
+    private array $deferred = [];
 
     final protected function __construct(
         protected AdapterInterface&CacheInterface $pool,
@@ -93,7 +98,8 @@ class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInt
             return $this->empty->get($key, $callback, $beta, $metadata);
         }
 
-        return $this->pool->get($key, function (ItemInterface $item, bool &$save) use ($callback): mixed {
+        $stored = false;
+        $value = $this->pool->get($key, function (ItemInterface $item, bool &$save) use ($callback, &$stored): mixed {
             $value = $callback($item, $save);
 
             // The read just failed: do not wait again, now to write.
@@ -101,8 +107,17 @@ class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInt
                 $save = false;
             }
 
+            $this->pause->wasRefused();
+            $stored = $save;
+
             return $value;
         }, $beta, $metadata);
+
+        if ($stored && !$this->pause->wasRefused()) {
+            $this->pause->dropRefused($this->idOf($key));
+        }
+
+        return $value;
     }
 
     public function getItem(mixed $key): CacheItem
@@ -128,18 +143,43 @@ class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInt
 
     public function save(CacheItemInterface $item): bool
     {
-        return $this->isInATransaction() ? $this->forget($item) : $this->answers() && $this->kept($this->pool->save($item));
+        if ($this->isInATransaction()) {
+            return $this->forget($item);
+        }
+
+        return $this->answers() && $this->written($this->pool->save($item), [$item->getKey()]);
     }
 
     public function saveDeferred(CacheItemInterface $item): bool
     {
-        return $this->isInATransaction() ? $this->forget($item) : $this->answers() && $this->pool->saveDeferred($item);
+        if ($this->isInATransaction()) {
+            return $this->forget($item);
+        }
+
+        if (!$this->answers() || !$this->pool->saveDeferred($item)) {
+            return false;
+        }
+
+        $this->deferred[] = $item->getKey();
+
+        return true;
     }
 
     public function commit(): bool
     {
         // What was deferred before the transaction stays deferred.
-        return $this->isInATransaction() || ($this->answers() && $this->kept($this->pool->commit()));
+        if ($this->isInATransaction()) {
+            return true;
+        }
+
+        if (!$this->answers()) {
+            return false;
+        }
+
+        $deferred = $this->deferred;
+        $this->deferred = [];
+
+        return $this->written($this->pool->commit(), $deferred);
     }
 
     public function delete(string $key): bool
@@ -154,10 +194,14 @@ class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInt
 
     public function deleteItems(array $keys): bool
     {
+        if ($keys === []) {
+            return true;
+        }
+
         self::validateKeys($keys);
         $pool = $this->pool;
 
-        return $this->clearing('keys ' . serialize($keys), static fn (): bool => $pool->deleteItems($keys));
+        return $this->clearing('keys ' . serialize($keys), static fn (): bool => $pool->deleteItems($keys), $keys);
     }
 
     public function clear(string $prefix = ''): bool
@@ -173,7 +217,9 @@ class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInt
 
         $clone = clone $this;
         $clone->pool = $pool->withSubNamespace($namespace);
-        $clone->scope .= $namespace . ' ';
+        $clone->deferred = [];
+        // With its length, so "a" and then "b" is never the same as "a b".
+        $clone->scope .= serialize($namespace);
 
         return $clone;
     }
@@ -195,30 +241,54 @@ class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInt
      *
      * @param string          $what what is cleared, to keep the same clearing once
      * @param Closure(): bool $work
+     * @param array<string>   $keys the keys that it clears, when it clears keys
      */
-    protected function clearing(string $what, Closure $work): bool
+    protected function clearing(string $what, Closure $work, array $keys = []): bool
     {
+        $name = sprintf('pool %d %s%s', spl_object_id($this->pause), $this->scope, $what);
+        $clear = function () use ($what, $work, $keys): void {
+            $this->clearNow($what, $work, $keys);
+        };
+
         if ($this->transaction?->endIsSeen()) {
-            $this->transaction->afterCommit(function () use ($what, $work): void {
-                $this->clearNow($what, $work);
-            });
+            $this->transaction->afterCommit($clear, $name);
 
             return true;
         }
 
-        return $this->clearNow($what, $work);
+        $cleared = $this->clearNow($what, $work, $keys);
+        $this->transaction?->cleared($clear, $name);
+
+        return $cleared;
     }
 
     /**
      * @param Closure(): bool $work
+     * @param array<string>   $keys
      */
-    private function clearNow(string $what, Closure $work): bool
+    private function clearNow(string $what, Closure $work, array $keys): bool
     {
         if ($this->pause->mayClear()) {
+            // One by one, so a new value of one of them drops its own only.
+            $again = $keys === [] ? [$this->scope . $what => $work] : [];
+
+            foreach ($keys as $key) {
+                $again[$this->idOf($key)] = fn (): bool => $this->pool->deleteItem($key);
+            }
+
+            array_map($this->pause->dropRefused(...), array_keys($again));
             $cleared = $work();
 
             if (!$this->pause->hasFailedHere()) {
-                return $cleared;
+                if ($cleared) {
+                    $this->pause->tryRefused();
+
+                    return true;
+                }
+
+                array_map($this->pause->keepRefused(...), array_keys($again), $again);
+
+                return false;
             }
         }
 
@@ -249,6 +319,30 @@ class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInt
         $this->deleteItem($item->getKey());
 
         return true;
+    }
+
+    /**
+     * The clearing of one key has this id.
+     */
+    private function idOf(string $key): string
+    {
+        return $this->scope . 'keys ' . serialize([$key]);
+    }
+
+    /**
+     * A new value takes the place of the old one that could not be cleared.
+     *
+     * @param list<string> $keys
+     */
+    private function written(bool $written, array $keys): bool
+    {
+        if ($this->kept($written)) {
+            array_map($this->pause->dropRefused(...), array_map($this->idOf(...), $keys));
+        }
+
+        $this->pause->tryRefused();
+
+        return $written;
     }
 
     /**

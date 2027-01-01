@@ -98,6 +98,10 @@ interface TransactionManagerInterface
      * implementation sees a transaction and cannot see its end, such as one
      * opened outside the library, the work does not run, and the log says it.
      *
+     * Do not clear a cache in it: that clearing could be lost in the same way. Clear
+     * the cache of the library directly, inside the boundary, and the library clears it
+     * after the commit.
+     *
      * An implementation uses {@see AfterCommitQueue}, one for the manager and
      * for `transaction()` of the connection, since both open a transaction.
      *

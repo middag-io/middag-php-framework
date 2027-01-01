@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Database;
 
+use Closure;
 use Middag\Framework\Database\Contract\TransactionManagerInterface;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -42,14 +43,17 @@ use Throwable;
  */
 final class AfterCommitQueue
 {
-    /** @var list<array{first: list<callable(): void>, then: list<callable(): void>, always: list<callable(): void>}> the work of each open boundary, the outermost first */
+    /** @var list<array{first: array<array-key, callable(): void>, then: list<callable(): void>, always: array<array-key, callable(): void>}> the work of each open boundary, the outermost first */
     private array $boundaries = [];
 
-    /** @var null|list<callable(): void> the list that runs now */
+    /** @var null|array<array-key, callable(): void> the list that runs now */
     private ?array $running = null;
 
     /** How many calls of the library are running their work. */
     private int $depth = 0;
+
+    /** @var null|Closure(callable(): void, string): void */
+    private ?Closure $whenCleared = null;
 
     public function __construct(private readonly LoggerInterface $logger) {}
 
@@ -123,20 +127,70 @@ final class AfterCommitQueue
      * value of before.
      *
      * @param callable(): void $work
+     * @param string           $name what it does, never a number: two with the same name do the same, and one of them runs
      *
      * @internal
      */
-    public function addFirst(callable $work): void
+    public function addFirst(callable $work, string $name = ''): void
     {
         $innermost = array_key_last($this->boundaries);
 
         if ($innermost !== null) {
-            $this->boundaries[$innermost]['first'][] = $work;
+            if ($name === '') {
+                $this->boundaries[$innermost]['first'][] = $work;
+            } else {
+                $this->boundaries[$innermost]['first'][$name] = $work;
+            }
 
             return;
         }
 
         $this->run([$work], []);
+    }
+
+    /**
+     * What was given to {@see self::addFirst()} in the innermost boundary, and did not
+     * run yet, by its name.
+     *
+     * It is for a host whose boundary is inside a transaction of other code: the end
+     * of the boundary runs it before that code commits, so the host runs it once more
+     * after that. Ask before the end.
+     *
+     * @return array<array-key, callable(): void>
+     *
+     * @internal
+     */
+    public function clearings(): array
+    {
+        $innermost = array_key_last($this->boundaries);
+
+        return $innermost === null ? [] : [...$this->boundaries[$innermost]['always'], ...$this->boundaries[$innermost]['first']];
+    }
+
+    /**
+     * Tell the host of each clearing that ran at once, because no boundary was open.
+     * A transaction of other code may be, and the host alone can ask: then it runs the
+     * clearing once more after that one.
+     *
+     * @param Closure(callable(): void, string): void $told receives what clears again, and its name
+     *
+     * @internal
+     */
+    public function whenCleared(Closure $told): void
+    {
+        $this->whenCleared = $told;
+    }
+
+    /**
+     * @param callable(): void $work
+     *
+     * @internal called by the cache
+     */
+    public function cleared(callable $work, string $name): void
+    {
+        if ($this->whenCleared instanceof Closure) {
+            ($this->whenCleared)($work, $name);
+        }
     }
 
     /**
@@ -204,9 +258,9 @@ final class AfterCommitQueue
      * Hands to the boundary around what is left of the one that ended, or runs it
      * when that was the outermost.
      *
-     * @param list<callable(): void> $first
-     * @param list<callable(): void> $then
-     * @param list<callable(): void> $always
+     * @param array<array-key, callable(): void> $first
+     * @param list<callable(): void>             $then
+     * @param array<array-key, callable(): void> $always
      */
     private function leave(array $first, array $then, array $always): void
     {
@@ -227,8 +281,8 @@ final class AfterCommitQueue
     }
 
     /**
-     * @param list<callable(): void> $first
-     * @param list<callable(): void> $then
+     * @param array<array-key, callable(): void> $first
+     * @param list<callable(): void>             $then
      */
     private function run(array $first, array $then): void
     {

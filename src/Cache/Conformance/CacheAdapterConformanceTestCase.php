@@ -26,11 +26,13 @@ use Psr\Clock\ClockInterface;
 use Psr\Log\NullLogger;
 use Symfony\Component\Cache\Adapter\AbstractAdapter;
 use Symfony\Component\Cache\Adapter\AdapterInterface;
+use Symfony\Component\Cache\Adapter\ProxyAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Contracts\Cache\CacheInterface as CacheContract;
 use Symfony\Contracts\Cache\ItemInterface;
 use Throwable;
 
+use function array_diff;
 use function sleep;
 use function uniqid;
 
@@ -52,6 +54,13 @@ use function uniqid;
  * backend leaves the `do*()` methods, so `AbstractAdapter` tells it to the
  * logger. A suite that can take its backend down says how in
  * {@see self::breakBackend()}.
+ *
+ * A backend that answers, and refuses to clear one entry, as when another process
+ * holds its row, is another thing: the others are still cleared, and that one is
+ * tried again later, by a write or a clearing of the same process. The adapter says it with `false` and with no exception to the
+ * logger, since an exception there pauses the whole pool. A suite that can make its
+ * backend refuse one says how in {@see self::refuseToClear()}; for the others the
+ * kit refuses it in front of the adapter.
  *
  * An entry of a {@see CacheArea} belongs to one customer, and one of another
  * shape or of another format counts as absent.
@@ -191,6 +200,48 @@ abstract class CacheAdapterConformanceTestCase extends TestCase
     }
 
     #[Test]
+    final public function aClearingThatIsRefusedStopsNoOtherAndIsTriedAgain(): void
+    {
+        foreach ([true, false] as $theRefusedOneFirst) {
+            $adapter = $this->createAdapter();
+            [$refused, $free, $another] = [$this->key('refused'), $this->key('free'), $this->key('another')];
+
+            foreach ([$refused, $free] as $key) {
+                $this->assertTrue($adapter->save($adapter->getItem($key)->set('old')));
+            }
+
+            $repair = $this->refuseToClear($refused);
+
+            if (!$repair instanceof Closure) {
+                [$adapter, $repair] = $this->refuseInFrontOf($adapter, $refused);
+            }
+
+            $clock = new MockClock();
+            $pool = $this->createPool($adapter, $clock, new AfterCommitQueue(new NullLogger()));
+
+            foreach ($theRefusedOneFirst ? [$refused, $free] : [$free, $refused] as $key) {
+                $this->assertSame($key === $free, $pool->deleteItem($key), 'The answer says whether the entry was cleared.');
+            }
+
+            $this->assertFalse($pool->hasItem($free), 'An entry that was refused kept another one in the cache. The adapter told the refusal as an exception, which pauses the whole pool.');
+            $this->assertTrue($pool->save($pool->getItem($free)->set('new')));
+            $this->assertSame('new', $pool->getItem($free)->get(), 'An entry that was refused stopped the use of the cache.');
+            $repair();
+
+            if ($theRefusedOneFirst) {
+                $clock->sleep(CacheBindings::DEFAULT_FAILURE_PAUSE + 1);
+                $pool->deleteItem($another);
+                $this->assertFalse($pool->hasItem($refused), 'The entry that was refused was not cleared again.');
+            } else {
+                $this->assertTrue($pool->save($pool->getItem($refused)->set('new')));
+                $clock->sleep(CacheBindings::DEFAULT_FAILURE_PAUSE + 1);
+                $pool->deleteItem($another);
+                $this->assertSame('new', $pool->getItem($refused)->get(), 'The late clearing took a new value out.');
+            }
+        }
+    }
+
+    #[Test]
     final public function aValueOfATransactionThatWasUndoneNeverEnters(): void
     {
         $adapter = $this->createAdapter();
@@ -283,6 +334,20 @@ abstract class CacheAdapterConformanceTestCase extends TestCase
     }
 
     /**
+     * Make the backend refuse to clear one entry while it answers for the others,
+     * and answer what lets it go. Null when it cannot, and then the kit refuses it
+     * in front of the adapter.
+     *
+     * @param string $key the key of the pool, already stored
+     *
+     * @return null|Closure(): void
+     */
+    protected function refuseToClear(string $key): ?Closure
+    {
+        return null;
+    }
+
+    /**
      * What the application reads and writes: the adapter with the guard that
      * {@see CacheBindings} puts around the bound one. A host whose composition
      * does not use those bindings answers its own.
@@ -300,6 +365,33 @@ abstract class CacheAdapterConformanceTestCase extends TestCase
     private function breakTheBackendOrSkip(): Closure
     {
         return $this->breakBackend() ?? $this->markTestSkipped('This suite cannot take the backend down.');
+    }
+
+    /**
+     * @return array{AdapterInterface, Closure(): void} the pool, and what lets the entry go
+     */
+    private function refuseInFrontOf(AdapterInterface $adapter, string $key): array
+    {
+        $front = new class($adapter) extends ProxyAdapter {
+            public ?string $refused = null;
+
+            public function deleteItem(mixed $key): bool
+            {
+                return $key !== $this->refused && parent::deleteItem($key);
+            }
+
+            public function deleteItems(array $keys): bool
+            {
+                $free = array_diff($keys, [$this->refused]);
+
+                return parent::deleteItems($free) && $free === $keys;
+            }
+        };
+        $front->refused = $key;
+
+        return [$front, static function () use ($front): void {
+            $front->refused = null;
+        }];
     }
 
     private function key(string $suffix = 'k'): string

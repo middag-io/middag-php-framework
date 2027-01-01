@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Middag\Framework\Tests\Cache\Internal;
 
+use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use InvalidArgumentException;
@@ -389,6 +390,251 @@ final class GuardedPoolTest extends TestCase
     }
 
     #[Test]
+    public function aRefusedClearingIsTriedAgainByAWriteAndNeverByAReading(): void
+    {
+        $this->keep(['held', 'free']);
+        $this->store->held = ['held'];
+        self::assertFalse($this->pool->deleteItem('held'));
+        self::assertTrue($this->pool->deleteItem('free'));
+        self::assertTrue($this->pool->hasItem('held'));
+        // Symfony sends a deletion that answers false once more, alone.
+        self::assertSame(2, $this->store->waits);
+
+        $this->clock->sleep(31);
+        $this->pool->getItem('held');
+        $this->pool->getItems(['held', 'free']);
+        $this->pool->get('a miss', static fn (): string => 'x');
+        self::assertSame(2, $this->store->waits, 'A reading waited for the row.');
+
+        $this->keep(['free']);
+        $this->keep(['free']);
+        self::assertSame(4, $this->store->waits, 'One try in each round.');
+
+        $this->store->held = [];
+        $this->clock->sleep(31);
+        $this->keep(['free']);
+        self::assertFalse($this->pool->hasItem('held'));
+        self::assertTrue($this->pool->hasItem('free'));
+    }
+
+    /** With many held, each round waits for one, and each one has its turn. */
+    #[Test]
+    public function aRoundWaitsOnceAndNoClearingWaitsForEver(): void
+    {
+        $this->keep(['a', 'b', 'c']);
+        $this->store->held = ['a', 'b', 'c'];
+
+        foreach (['a', 'b', 'c', 'a'] as $key) {
+            $this->pool->deleteItem($key);
+        }
+
+        self::assertSame(8, $this->store->waits);
+        $this->store->held = ['a', 'b'];
+
+        foreach ([10, 12] as $waits) {
+            $this->clock->sleep(31);
+            $this->pool->deleteItem('another');
+            self::assertSame($waits, $this->store->waits);
+        }
+
+        $this->clock->sleep(31);
+        $this->pool->deleteItem('another');
+        self::assertFalse($this->pool->hasItem('c'));
+    }
+
+    /**
+     * @param Closure(self): mixed $write
+     */
+    #[Test]
+    #[DataProvider('writes')]
+    public function aNewValueTakesTheRefusedClearingAway(Closure $write): void
+    {
+        $this->keep(['held', 'free']);
+        $this->store->held = ['held'];
+        self::assertFalse($this->pool->deleteItems(['free', 'held']));
+        $this->store->held = [];
+        $write($this);
+        $this->clock->sleep(31);
+        $this->pool->deleteItem('another');
+
+        self::assertSame('new', $this->pool->getItem('held')->get());
+    }
+
+    /** @return iterable<string, array{Closure(self): mixed}> */
+    public static function writes(): iterable
+    {
+        yield 'save()' => [static fn (self $test): bool => $test->pool->save($test->pool->getItem('held')->set('new'))];
+
+        yield 'commit()' => [static function (self $test): void {
+            $test->pool->saveDeferred($test->pool->getItem('held')->set('new'));
+            $test->pool->commit();
+        }];
+
+        yield 'get()' => [static fn (self $test): mixed => $test->pool->get('held', static fn (): string => 'new', INF)];
+    }
+
+    #[Test]
+    public function aValueThatWasNotKeptLeavesTheRefusedClearing(): void
+    {
+        $this->keep(['held']);
+        $this->store->held = ['held'];
+        $this->pool->deleteItem('held');
+        $this->store->held = [];
+        $this->store->full = true;
+        self::assertFalse($this->pool->save($this->pool->getItem('held')->set('new')));
+        self::assertSame('new', $this->pool->get('held', static fn (): string => 'new', INF));
+        $this->pool->saveDeferred($this->pool->getItem('held')->set('new'));
+        self::assertFalse($this->pool->commit());
+        $this->clock->sleep(31);
+        $this->pool->deleteItem('another');
+
+        self::assertFalse($this->pool->hasItem('held'));
+    }
+
+    /** A clearing of the whole pool has no key, and is tried again too. */
+    #[Test]
+    public function aRefusedClearingOfEverythingIsTriedAgain(): void
+    {
+        $this->keep(['held', 'free']);
+        $this->store->held = ['held'];
+        self::assertFalse($this->pool->clear());
+        $this->keep(['free']);
+        self::assertTrue($this->pool->deleteItem('free'));
+        self::assertTrue($this->pool->hasItem('held'));
+        $this->store->held = [];
+        $this->clock->sleep(31);
+        $this->pool->deleteItem('another');
+
+        self::assertFalse($this->pool->hasItem('held'));
+    }
+
+    #[Test]
+    public function aPoolThatFailsWhileItTriesAgainPausesAndForgetsNothing(): void
+    {
+        $this->keep(['held']);
+        $this->store->held = ['held'];
+        $this->pool->deleteItem('held');
+        $this->store->held = [];
+        $this->clock->sleep(31);
+        $this->store->up = false;
+        $this->pool->deleteItem('another');
+        $this->store->up = true;
+        self::assertFalse($this->pool->hasItem('held'), 'It is paused.');
+        $this->clock->sleep(31);
+        $this->pool->deleteItem('another');
+        $this->clock->sleep(31);
+        $this->pool->deleteItem('another');
+
+        self::assertFalse($this->pool->hasItem('held'));
+    }
+
+    /** What was cleared while the pool was down may be refused when it comes back. */
+    #[Test]
+    public function aClearingOfAPauseThatIsRefusedLaterIsNotForgotten(): void
+    {
+        $this->keep(['held']);
+        $this->store->up = false;
+        $this->pool->deleteItem('held');
+        $this->store->up = true;
+        $this->store->held = ['held'];
+        $this->clock->sleep(31);
+        self::assertTrue($this->pool->hasItem('held'));
+        $this->store->held = [];
+        $this->clock->sleep(31);
+        $this->pool->deleteItem('another');
+
+        self::assertFalse($this->pool->hasItem('held'));
+    }
+
+    #[Test]
+    public function theRefusedClearingsHaveALimitAndNoPauseDoesNotTryInEachWrite(): void
+    {
+        $pause = new FailurePause(0, $this->clock);
+        $tried = 0;
+        $refuse = static function () use (&$tried): bool {
+            ++$tried;
+
+            return true;
+        };
+
+        for ($i = 0; $i < 10_002; ++$i) {
+            $pause->keepRefused('key ' . $i, $refuse);
+        }
+
+        $pause->tryRefused();
+        self::assertSame(0, $tried);
+        $this->clock->sleep(31);
+        $pause->tryRefused();
+        self::assertSame(10_000, $tried);
+    }
+
+    /** A clearing that took the place of another one would be lost. */
+    #[Test]
+    public function twoDifferentClearingsNeverShareAName(): void
+    {
+        $this->transaction->open();
+        $this->pool->withSubNamespace('a')->deleteItem('bc');
+        $this->pool->withSubNamespace('ab')->deleteItem('c');
+        $this->pool->withSubNamespace('a')->withSubNamespace('b')->deleteItem('c');
+        $this->pool->withSubNamespace('a b')->deleteItem('c');
+        $this->pool->withSubNamespace('a')->withSubNamespace('b c')->clear();
+        $this->pool->withSubNamespace('a')->withSubNamespace('b')->withSubNamespace('c')->clear();
+        $this->pool->withSubNamespace('a b')->withSubNamespace('c')->clear();
+        $this->pool->withSubNamespace('a')->clear('b');
+        $this->pool->clear('b');
+        $this->pool->deleteItem('b');
+        $this->pool->deleteItems(['a', 'b']);
+        $this->pool->deleteItem('a b');
+
+        self::assertCount(12, $this->transaction->clearings());
+        $this->transaction->rollback();
+    }
+
+    /** It may be in a transaction that only the host can see. */
+    #[Test]
+    public function theHostIsToldOnceOfEachClearingWithNoBoundaryOpen(): void
+    {
+        $this->pool->deleteItem('nobody listens');
+        $told = [];
+        $this->transaction->whenCleared(static function (callable $work, string $name) use (&$told): void {
+            $told[$name] = $work;
+        });
+        $this->read();
+        $this->pool->deleteItems([]);
+        self::assertSame([], $told, 'a read and nothing to clear tell nothing');
+
+        $this->pool->deleteItem('history');
+        $this->pool->deleteItem('history');
+        $this->pool->save($this->pool->getItem('history')->set('old again'));
+        self::assertCount(1, $told);
+        array_map(static function (callable $work): void { $work(); }, $told);
+        self::assertFalse($this->pool->hasItem('history'), 'it clears again');
+        self::assertCount(1, $told, 'and that one is not told');
+
+        $this->transaction->open();
+        $this->pool->deleteItem('another');
+        $this->transaction->commit();
+        self::assertCount(1, $told, 'the one of a boundary is known by clearings()');
+    }
+
+    /** So a long transaction keeps one clearing for each thing, and two pools do not share one. */
+    #[Test]
+    public function theSameClearingIsKeptOnceForEachPool(): void
+    {
+        $other = GuardedPool::over(new ArrayAdapter(), transaction: new OpenTransaction(fn (): AfterCommitQueue => $this->transaction));
+        $this->transaction->open();
+
+        foreach ([1, 2] as $ignored) {
+            $this->pool->deleteItem('a');
+            $this->pool->withSubNamespace('sub')->deleteItem('a');
+            $other->deleteItem('a');
+        }
+
+        self::assertCount(3, $this->transaction->clearings());
+        $this->transaction->rollback();
+    }
+
+    #[Test]
     public function aClearingAfterTheCommitAlsoWaitsForAPoolThatIsDown(): void
     {
         $this->read();
@@ -694,5 +940,15 @@ final class GuardedPoolTest extends TestCase
     {
         $this->source = $value;
         $this->pool->delete('course');
+    }
+
+    /**
+     * @param list<string> $keys
+     */
+    private function keep(array $keys): void
+    {
+        foreach ($keys as $key) {
+            self::assertTrue($this->pool->save($this->pool->getItem($key)->set('value')));
+        }
     }
 }

@@ -60,10 +60,22 @@ final class OpenTransaction
 
     /**
      * @param callable(): void $work
+     * @param string           $name what it clears: the same clearing runs once
      */
-    public function afterCommit(callable $work): void
+    public function afterCommit(callable $work, string $name = ''): void
     {
-        $this->queue()->addFirst($work);
+        $this->queue()->addFirst($work, $name);
+    }
+
+    /**
+     * Something was cleared at once, because no boundary is open.
+     *
+     * @param callable(): void $work what clears it again
+     * @param string           $name what it clears
+     */
+    public function cleared(callable $work, string $name): void
+    {
+        $this->queue()->cleared($work, $name);
     }
 
     private function queue(): AfterCommitQueue

@@ -36,6 +36,7 @@ final class CacheAdapterViolation extends CacheAdapterConformanceTestCase implem
             'aValueSavedThroughOneInstanceIsReadThroughAnother',
             'aBackendThatFailedIsNotAskedForAWhile',
             'whatWasClearedWhileTheBackendWasDownDoesNotComeBack',
+            'aClearingThatIsRefusedStopsNoOtherAndIsTriedAgain',
             'aValueOfATransactionThatWasUndoneNeverEnters',
             'aClearingInsideATransactionWaitsForItsCommit',
         ];
