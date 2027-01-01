@@ -201,7 +201,7 @@ class GuardedPool implements AdapterInterface, CacheInterface, NamespacedPoolInt
         if ($this->transaction?->endIsSeen()) {
             $this->transaction->afterCommit(function () use ($what, $work): void {
                 $this->clearNow($what, $work);
-            });
+            }, sprintf('pool %d %s%s', spl_object_id($this->pause), $this->scope, $what));
 
             return true;
         }

@@ -388,6 +388,23 @@ final class GuardedPoolTest extends TestCase
         self::assertSame(['History', 'cache'], $this->read());
     }
 
+    /** So a long transaction keeps one clearing for each thing, and two pools do not share one. */
+    #[Test]
+    public function theSameClearingIsKeptOnceForEachPool(): void
+    {
+        $other = GuardedPool::over(new ArrayAdapter(), transaction: new OpenTransaction(fn (): AfterCommitQueue => $this->transaction));
+        $this->transaction->open();
+
+        foreach ([1, 2] as $ignored) {
+            $this->pool->deleteItem('a');
+            $this->pool->withSubNamespace('sub')->deleteItem('a');
+            $other->deleteItem('a');
+        }
+
+        self::assertCount(3, $this->transaction->clearings());
+        $this->transaction->rollback();
+    }
+
     #[Test]
     public function aClearingAfterTheCommitAlsoWaitsForAPoolThatIsDown(): void
     {

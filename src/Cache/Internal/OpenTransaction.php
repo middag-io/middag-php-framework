@@ -60,10 +60,11 @@ final class OpenTransaction
 
     /**
      * @param callable(): void $work
+     * @param string           $name what it clears: the same clearing runs once
      */
-    public function afterCommit(callable $work): void
+    public function afterCommit(callable $work, string $name = ''): void
     {
-        $this->queue()->addFirst($work);
+        $this->queue()->addFirst($work, $name);
     }
 
     private function queue(): AfterCommitQueue

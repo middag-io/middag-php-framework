@@ -170,6 +170,45 @@ final class AfterCommitQueueTest extends TestCase
         self::assertSame([], $this->log, 'No work was lost, so there is nothing to say.');
     }
 
+    /** A host inside a transaction of other code runs them once more, after that one. */
+    #[Test]
+    public function theClearingsOfABoundaryAreKnownBeforeItsEndAndTheSameOneRunsOnce(): void
+    {
+        $queue = $this->queue();
+        $ran = [];
+        $clear = static function (string $name) use (&$ran): Closure {
+            return static function () use ($name, &$ran): void {
+                $ran[] = $name;
+            };
+        };
+        self::assertSame([], $queue->clearings(), 'nothing is open');
+
+        $queue->open();
+        $queue->addFirst($clear('prices'), 'prices');
+        $queue->addFirst($clear('prices'), 'prices');
+        $queue->addFirst($clear('no name'));
+        $queue->addFirst($clear('no name'));
+        $queue->add($clear('a work'));
+        $queue->open();
+        $queue->addFirst($clear('names'), 'names');
+        self::assertSame(['names'], array_keys($queue->clearings()), 'only of the innermost one');
+        $queue->endUnknown();
+        $queue->open();
+        $queue->addFirst($clear('prices'), 'prices');
+        $queue->addFirst($clear('undone'), 'undone');
+        $queue->rollback();
+
+        $known = $queue->clearings();
+        self::assertSame(['names', 'prices', 0, 1], array_keys($known), 'the one whose end is not known is there, and the undone one is not');
+        self::assertSame([], $ran, 'to ask runs nothing');
+        $queue->commit();
+        self::assertSame(['names', 'prices', 'no name', 'no name', 'a work'], $ran);
+
+        array_map(static function (callable $work): void { $work(); }, $known);
+        self::assertSame(['names', 'prices', 'no name', 'no name'], \array_slice($ran, 5), 'and each can run again');
+        self::assertSame([], $queue->clearings());
+    }
+
     #[Test]
     public function theQueueKeepsServingAfterAWorkFailed(): void
     {
