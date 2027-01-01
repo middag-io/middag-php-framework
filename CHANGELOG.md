@@ -5,7 +5,6 @@
 
 ### Features
 
-* **form:** read the pattern of a condition with the v flag, as the pattern of a field ([f4ef498](https://github.com/middag-io/middag-php-framework/commit/f4ef4985ef2c881dc78c6a5b5b576355131c8306))
 * **form:** read the pattern of a condition with the v flag, as the pattern of a field ([2538441](https://github.com/middag-io/middag-php-framework/commit/253844161269fc73ed194bd97174f607b6917f52))
 
 
