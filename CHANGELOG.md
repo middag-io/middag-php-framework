@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.0.0-rc.53](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.52...v2.0.0-rc.53) (2027-01-01)
+
+
+### Features
+
+* **form:** read the pattern of a condition with the v flag, as the pattern of a field ([2538441](https://github.com/middag-io/middag-php-framework/commit/253844161269fc73ed194bd97174f607b6917f52))
+
+
+### Documentation
+
+* **form:** name the signs that a class refuses twice ([718ea18](https://github.com/middag-io/middag-php-framework/commit/718ea18633d9d5149ab1d1a78dd1928b58f2a4e5))
+* **form:** say three more patterns that a condition refuses, and how to write them ([c51b6e1](https://github.com/middag-io/middag-php-framework/commit/c51b6e146f9d823371fe33fbb62308a07694067d))
+
 ## [2.0.0-rc.52](https://github.com/middag-io/middag-php-framework/compare/v2.0.0-rc.51...v2.0.0-rc.52) (2027-01-01)
 
 
